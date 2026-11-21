@@ -1,0 +1,29 @@
+Hi Neil,
+
+I'm working with the exact same panel as you — 8T0 919 609 G (label: BDT MMIB8/JS, SW: 0100, PrehT.Nr: 90025-290/0001, HW: H08 0417) — as a standalone bench unit driven by an Arduino Mega 2560, no J794. I've been reverse-engineering the serial protocol for quite a while and wanted to share a few findings that go beyond your thread, and ask about the sequences you mentioned holding back.
+
+My setup matches yours: pin 8 GND, pin 7 +12V, pin 6 wake (+5V keeps it alive; 12V also works), pin 16 = panel TX, pin 15 = panel RX. 9600 8N2 confirmed by bit-level timing capture (104 us/bit) on my unit too.
+
+Findings you may not have:
+
+1. Keep-alive: a raw 0x30 byte to the panel RX (pin 15) every ~200 ms keeps the unit awake indefinitely. Without it, the unit sends its startup ping (00 67 1A 02 DF F2 C5) a few times and goes dark within ~15-20 s. (Matches your 0x30 finding at 9600.)
+
+2. The unit ACCEPTS AND ACKS rampage128's STX-framed commands even though it natively speaks the 67-frame protocol — every valid "10 02 ... 10 03" frame gets a single 0x7E ACK byte back:
+   - 70 12 (enableKeys)        -> 7E; the state byte in its pings changes 02 -> 06
+   - 60 XX (setIllumination)   -> 7E; the backlight follows the value in graded steps (tested 00/20/80/FF)
+   - 68 01 XX (setLight)       -> each of the 17 button LEDs lights up individually (verified all of them)
+   - CAUTION: 64 99 01 (setHighlightLevel, same library) gets NO ACK and the unit stops responding entirely afterwards — looks like a firmware hang. It also kills the button backlight until the next power cycle. You may want to avoid it.
+
+3. What I never see: button presses produce ZERO bytes on pin 16. In any state (02, 06, quiet-but-still-executing-commands), with or without ACKs, keep-alives, your J794 poll frame (67 3A FD FF FF FF FF DF F2 53 every 10 s — also tried answering each panel ping with it immediately). The RX byte counter is my ground truth — it never increments on presses. The only spontaneous frames are periodic status broadcasts (67 3E 8F BE F2 E5 00 etc.) that appear uncorrelated with any input.
+
+4. Same wall as yours: right after power-up everything is readable; after the first interactions the unit goes quiet, and further traffic (if any) becomes unreadable — exactly your "e380 traffic becomes unreadable after the restart sequence" observation. I now suspect the unit changes serial parameters (baud/framing) after initialization, which would explain both your and my unreadable traffic.
+
+Questions:
+
+1. Could you share the startup sequence you mentioned holding off posting — the bytes the J794 sends that put the panel into the mode where it transmits button events (10 02 XX YY 10 03 ...)? That's the one missing piece on my side.
+2. In your final car setup, were you ever able to read the e380's button frames (10 02 ...) reliably after the initial dialog, or did the "unreadable" state persist there too?
+3. Did you figure out what the J794's ~10-byte poll response does, and whether the panel requires it to stay out of the light-off timeout?
+
+Happy to exchange full logs, my diagnostic Arduino sketch (ping/ACK/LED test suite + bit-level burst capture with timestamps), and anything else useful. Thanks for the thread — it's the only documented project with this exact panel.
+
+Cheers!

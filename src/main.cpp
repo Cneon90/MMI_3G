@@ -29,9 +29,30 @@
 // =========================
 
 static uint32_t gBaud = 9600;             // подтверждено capture: биты по 104 мкс
-static uint8_t  gMode = SERIAL_8E1;       // чётность even: биты чётности сошлись в capture, ACK панели чистый в 8E1
+static uint8_t  gMode = SERIAL_8N2;       // ПОДТВЕРЖДЕНО: панель шлёт 8N2 (11-битные кадры).
+                                          // В 8E1 многобайтовые сообщения читались с обрывами!
 static bool     gSniff = true;            // печать сырых байтов RX/TX в монитор порта (on/off командой sniff)
-static bool     gAutoAck = true;          // ACK 0x06 на её сообщения (она отвечает нам 0x7E) — держит панель живой
+static bool     gAutoAck = true;          // ACK на сообщения панели (панель отвечает нам 0x7E)
+static uint8_t  gAckByte = 0x06;          // байт ACK (0 = не слать ACK вообще — тоже эксперимент!)
+static bool     gEchoPing = false;        // эхо-ответ на пинги тем же кадром (эксперимент)
+static bool     gEchoAll = false;         // эхо ВСЕХ кадров панели (эксперимент)
+static bool     gEcho5E = false;          // эхо пингов с адресом головы 1A->5E (эксперимент)
+static bool     gPingJ794 = false;        // немедленный ответ на пинг панели кадром J794 (диалог как в машине)
+static bool     gConfirm = true;          // слать ли подтверждение события вообще
+static uint8_t  gRespMode = 2;            // 1 = dummy NEXT (mawart), 2 = подсветить нажатую кнопку
+                                          // (10 02 FA <unit> 10 03 cs — реакция головы из mawart)
+// Keep-alive панели E380 (по данным реверса этой панели): сырой байт 0x30 в RX панели
+// каждые 50-500 мс удерживает её от сна. Оригинальный J794 шлёт пакет опроса раз в 10с.
+static bool     gPing30 = true;           // keep-alive вкл/выкл
+static uint8_t  gKaByte = 0x30;           // байт keep-alive (0x30 на 9600; 0x5A на 19200 — по Нилу)
+static uint32_t gKaInterval = 200;        // интервал (200 мс на 9600; 50 мс на 19200 — по Нилу)
+static uint32_t gPing30NextMs = 0;
+
+// Keep-alive головы J794 → панель (реверс Neilsproject, Audizine thread 994699):
+// голова шлёт этот кадр каждые 10 секунд — он держит панель включённой!
+static const uint8_t kJ794KeepAlive[10] = {0x67, 0x3A, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xDF, 0xF2, 0x53};
+static bool gJ794 = true;
+static uint32_t gJ794NextMs = 0;
 
 // =========================
 // Конфигурация панели
@@ -113,12 +134,23 @@ static size_t sniffLen = 0;
 static uint32_t sniffFirstMs = 0;
 static uint32_t sniffLastMs = 0;
 static uint32_t gLastBurstEndMs = 0;   // момент конца предыдущего burst (для детекта пробуждения)
+static bool gHandEnabled = true;       // авто-рукопожатие (enableKeys+подсветка при пробуждении)
+static bool gHighCmd = false;          // слать ли 64 99 01 (highlight) — НА ЭТУ КОМАНДУ ПАНЕЛЬ
+                                       // НЕ ОТВЕЧАЕТ И ВИСНЕТ (найдено по логам)! Дефолт ВЫКЛ.
+static bool gSuppressAck = false;      // подавить авто-ACK на один flush (для fast-ACK)
+static bool gSaw67 = false;            // видели 0x67 в текущей последовательности (кадр панели?)
+static bool gInPing = false;           // последовательность содержит 67 1A (пинг состояния)
 
 // Детектор секундного пинга: повтор того же содержимого с интервалом ~1с печатаем сжато,
 // чтобы события кнопок не терялись в потоке пингов.
+static bool isValidBtnId(uint8_t id);  // forward declaration (определена ниже)
+static int decodeUnitCode(uint8_t c, bool &pressed);  // forward declaration
+static void rxTestStart();  // forward declaration (определена ниже)
+
 static uint8_t  prevBurstBuf[40];
 static size_t   prevBurstLen = 0;
 static uint32_t prevBurstStartMs = 0;
+static uint8_t  gLastPingState = 0;   // байт состояния из пинга 67 1A XX ...
 
 // Отложенная последовательность активации (планируется из [HAND], исполняется в loop)
 static uint32_t gActNextMs = 0;
@@ -137,19 +169,21 @@ static void activationTick() {
       gActNextMs = millis() + 300;
       break;
     case 2:
-      mmi.setHighlightLevel(MMI_HIGHLIGHT_LEVEL);
+      if (gHighCmd) {
+        // 64 99 01 — панель НЕ ACK-ает и после неё виснет (см. логи 01:24/02:25/01:55)!
+        // По умолчанию ВЫКЛЮЧЕНА; включить: highcmd on (для экспериментов)
+        mmi.setHighlightLevel(MMI_HIGHLIGHT_LEVEL);
+      }
       gActStep = 3;
       gActNextMs = millis() + 2000;
       break;
     case 3:
-      if (millis() - gLastPanelAliveMs < 5000) {
-        mmi.enableKeys();
-        gActStep = 1;
-        gActNextMs = millis() + 300;
-      } else {
-        gActStep = 0;
-        Serial.println(F("[HAND] Панель ушла в сон — keep-alive остановлен (ожидаю пробуждение)"));
-      }
+      // Цикл продолжается ВСЕГДА: панель принимает команды даже когда молчит,
+      // а нажатие кнопки открывает окно ~10-20с, в которое обязан прийти enableKeys
+      // (как после включения питания). Постоянный цикл гарантирует попадание в окно.
+      mmi.enableKeys();
+      gActStep = 1;
+      gActNextMs = millis() + 2200;
       break;
   }
 }
@@ -161,10 +195,18 @@ static void sniffFlush() {
   Serial.print(F("] "));
   bool panelAck = (sniffLen == 1 && sniffBuf[0] == 0x06);
   bool panelAck7E = (sniffLen == 1 && sniffBuf[0] == 0x7E);
+  // считаем ВСЕ 7E-байты в буфере (ACK-и могут слепляться по несколько штук)
+  for (size_t i = 0; i < sniffLen; ++i) {
+    if (sniffBuf[i] == 0x7E) gPanelAcks++;
+  }
   bool allZero = true;
   for (size_t i = 0; i < sniffLen; ++i) {
     if (sniffBuf[i]) { allZero = false; break; }
   }
+  // пинг состояния: кадр 67 1A XX ... — XX = состояние панели (02 = включение, 06 = клавиши вкл...)
+  // (gInPing — устойчивый детект: пара 67 1A могла прийти и в предыдущем фрагменте)
+  bool pingMsg = (!panelAck && !panelAck7E && !allZero && sniffLen >= 3 &&
+                  (gInPing || (sniffBuf[0] == 0x67 && sniffBuf[1] == 0x1A)));
   // повтор пинга: то же содержимое, интервал ~1с
   bool repeatPing = false;
   if (!panelAck && !panelAck7E && sniffLen > 0 && sniffLen == prevBurstLen &&
@@ -174,11 +216,31 @@ static void sniffFlush() {
   }
 
   if (panelAck) {
-    gPanelAcks++;  // панель подтвердила наш кадр!
     Serial.print(F("06 (ACK панели)"));
   } else if (panelAck7E) {
-    gPanelAcks++;  // панель подтверждает наши кадры байтом 0x7E (наблюдено в probe)
     Serial.print(F("7E (ACK панели)"));
+  } else if (pingMsg) {
+    // состояние = байт сразу после пары 67 1A (в буфере может быть ведущий 00-wake)
+    uint8_t stByte = 0xFF;
+    for (size_t i = 0; i + 2 < sniffLen; ++i) {
+      if (sniffBuf[i] == 0x67 && sniffBuf[i + 1] == 0x1A) { stByte = sniffBuf[i + 2]; break; }
+    }
+    Serial.print(F("ping(st="));
+    printHex8(stByte);
+    Serial.print(F("): "));
+    for (size_t i = 0; i < sniffLen; ++i) {
+      printHex8(sniffBuf[i]);
+      Serial.print(' ');
+    }
+    // переход состояния — важный момент рукопожатия
+    if (gLastPingState != 0xFF && stByte != 0xFF && stByte != gLastPingState) {
+      Serial.print(F("  <<< СОСТОЯНИЕ: "));
+      printHex8(gLastPingState);
+      Serial.print(F(" -> "));
+      printHex8(stByte);
+      Serial.print(F(" <<<"));
+    }
+    if (stByte != 0xFF) gLastPingState = stByte;
   } else if (repeatPing) {
     Serial.print(F("ping: "));
     for (size_t i = 0; i < sniffLen; ++i) {
@@ -193,41 +255,44 @@ static void sniffFlush() {
   }
   Serial.println();
 
-  // Подсказка: панель перечисляет нажатые кнопки инвертированными ID (FA=NAV, FD=MEDIA...)
-  if (!panelAck && !panelAck7E && !allZero && !repeatPing) {
-    bool any = false;
+  // gSaw67 — «липкий»: кадр панели может быть разорван паузами на несколько
+  // фрагментов, и терминатор 00 приходит уже в другом фрагменте.
+  // gInPing сбрасываем — он только для классификации текущего фрагмента.
+  gInPing = false;
+
+  // =========================
+  // ДЕКОДЕР КНОПОК: в сообщениях панели закодированы нажатия кнопок:
+  //   код = 0xFE - 4*id  (вариант A = отпускание)
+  //   код = 0xFF - 2*id  (вариант B = нажатие)
+  // Формулы взаимно исключаются по чётности — код декодируется однозначно.
+  // Проверено на захватах: FB=MEDIA, DE=SETUP, 9E=RADIO, F3/E6=INFO, FA/FD=BIG_WHEEL...
+  // =========================
+  if (false && !panelAck && !panelAck7E && !allZero && !repeatPing && !pingMsg) {
+    // служебный кадр-ответ на enableKeys (67 2A DF F2 4B 00) не декодируем:
+    // его байты DF/F2 дают ложные [BTN-RAW]
+    bool sysFrame = (sniffLen >= 2 && sniffBuf[0] == 0x67 && sniffBuf[1] == 0x2A);
+    if (!sysFrame) {
     for (size_t i = 0; i < sniffLen; ++i) {
-      uint8_t inv;
-      switch (sniffBuf[i]) {
-        case 0xFE: inv = 0x01; break;  // BIG_WHEEL
-        case 0xFD: inv = 0x02; break;  // MEDIA
-        case 0xFC: inv = 0x03; break;  // NAME
-        case 0xFB: inv = 0x04; break;  // TEL
-        case 0xFA: inv = 0x05; break;  // NAV
-        case 0xF9: inv = 0x06; break;  // INFO
-        case 0xF8: inv = 0x07; break;  // CAR
-        case 0xF7: inv = 0x08; break;  // SETUP
-        case 0xF5: inv = 0x0A; break;  // TOP_LEFT
-        case 0xF4: inv = 0x0B; break;  // BOTTOM_LEFT
-        case 0xF3: inv = 0x0C; break;  // PREV
-        case 0xF2: inv = 0x0D; break;  // TOP_RIGHT
-        case 0xF1: inv = 0x0E; break;  // BOTTOM_RIGHT
-        case 0xF0: inv = 0x0F; break;  // RETURN
-        case 0xEF: inv = 0x10; break;  // NEXT
-        case 0xE7: inv = 0x18; break;  // RADIO
-        case 0xC7: inv = 0x38; break;  // SMALL_WHEEL
-        default:   inv = 0;    break;
-      }
-      if (inv) {
-        if (!any) { Serial.print(F("   >>> кнопки(?): ")); any = true; }
-        printHex8(sniffBuf[i]);
-        Serial.print(F("=ID:"));
-        if (inv < 0x10) Serial.print('0');
-        Serial.print(inv, HEX);
-        Serial.print(' ');
+      bool pressed = false;
+      uint8_t c = sniffBuf[i];
+      int id = decodeUnitCode(c, pressed);
+      if (id > 0) {
+        // вводим событие в существующие кнопки — основной цикл напечатает [BTN]
+        for (size_t k = 0; k < kButtonEntryCount; ++k) {
+          if (gButtons[k] && kButtons[k].id == (uint8_t)id) {
+            gButtons[k]->updateTrigger((uint8_t)id, pressed);
+          }
+        }
+        Serial.print(F("[BTN-RAW] "));
+        Serial.print(pressed ? F("DOWN") : F("UP"));
+        Serial.print(F(" id=0x"));
+        printHex8((uint8_t)id);
+        Serial.print(F(" (byte "));
+        printHex8(c);
+        Serial.println(F(")"));
       }
     }
-    if (any) Serial.println(F("<<<"));
+    }
   }
 
   // запоминаем burst для детекта пинга (только содержательные)
@@ -241,38 +306,145 @@ static void sniffFlush() {
   if (!panelAck && !panelAck7E && !allZero) {
     gLastPanelAliveMs = millis();  // панель говорит = жива
     // АВТО-РУКОПОЖАТИЕ: burst после >=3с тишины = включение/пробуждение панели.
-    if (gLastBurstEndMs == 0 || (sniffFirstMs - gLastBurstEndMs) >= 3000) {
+    if (gHandEnabled && (gLastBurstEndMs == 0 || (sniffFirstMs - gLastBurstEndMs) >= 3000)) {
       Serial.println(F("[HAND] Панель ожила — enableKeys() + keep-alive (свет будет гореть)"));
       Serial.println(F("[HAND] >>> ЖМИ КНОПКИ — панель активна, пока горит подсветка! <<<"));
       mmi.enableKeys();
       gActStep = 1;
       gActNextMs = millis() + 300;
+      rxTestStart();  // замер RX сразу в окне ACK (первые ~5с панель отвечает)
     }
   }
   // Обновляем для ЛЮБОГО burst (иначе паузы из одних ACK давали ложные перезапуски [HAND])
   gLastBurstEndMs = millis();
 
-  // Авто-ACK на сообщения панели: 0x06 (конвенция rampage128).
-  // Несимметричные ACK: панель отвечает НАМ байтом 0x7E, а мы ей — 0x06.
-  // Наблюдение: с ACK 0x06 панель жила 20-70с, с 0x7E — засыпала через ~8с.
-  if (gAutoAck && !panelAck && !panelAck7E) {
-    Serial3.write(0x06);
+  // Авто-ACK на сообщения панели (байт настраивается командой ackb; 0 = молчание).
+  // Наблюдение: без всяких ACK (во время перепрошивки) свет НЕ гас, а с 0x06 — гас!
+  if (gAutoAck && gAckByte != 0x00 && !gSuppressAck && !panelAck && !panelAck7E) {
+    Serial3.write(gAckByte);
     Serial3.flush();
     gTxFrames++;
-    Serial.println(F("[TX] 06 (auto-ACK)"));
+    Serial.print(F("[TX] "));
+    printHex8(gAckByte);
+    Serial.println(F(" (auto-ACK)"));
+  }
+
+  // Эхо-эксперимент: отвечаем панели её же кадром (пинг или всё)
+  if ((gEchoAll || (gEchoPing && pingMsg)) && !panelAck && !panelAck7E && !allZero && !repeatPing) {
+    Serial3.write(sniffBuf, sniffLen);
+    Serial3.flush();
+    gTxFrames++;
+    Serial.println(F("[TX] эхо кадра панели"));
+  }
+
+  // Эхо пинга с адресом головы (1A -> 5E): если голова отвечает пингу таким кадром,
+  // панель может продолжить диалог (не заснуть) и открыть кнопки
+  if (gEcho5E && pingMsg && !repeatPing && sniffLen <= 16) {
+    uint8_t out[16];
+    size_t n = 0;
+    for (size_t i = 0; i < sniffLen; ++i) {
+      bool isAddr = (i > 0 && sniffBuf[i] == 0x1A && sniffBuf[i - 1] == 0x67);
+      out[n++] = isAddr ? 0x5E : sniffBuf[i];
+    }
+    Serial3.write(out, n);
+    Serial3.flush();
+    gTxFrames++;
+    Serial.print(F("[TX] эхо с 5E: "));
+    for (size_t i = 0; i < n; ++i) { printHex8(out[i]); Serial.print(' '); }
+    Serial.println();
+  }
+
+  // ДИАЛОГ КАК В МАШИНЕ: немедленный ответ на каждый пинг панели кадром J794
+  // (poll-response, перехваченный Neilsproject в реальной машине)
+  if (gPingJ794 && pingMsg && !repeatPing) {
+    Serial3.write(kJ794KeepAlive, sizeof(kJ794KeepAlive));
+    Serial3.flush();
+    gTxFrames++;
+    Serial.println(F("[TX] 67 3A FD FF FF FF FF DF F2 53 (ответ на пинг)"));
   }
 }
 
+// tx: отправка произвольных СЫРЫХ байтов панели (без обрамления)
+static void cmdTxRaw(char *args) {
+  uint8_t buf[16];
+  uint8_t n = 0;
+  char *arg;
+  while ((arg = strtok(args, " ")) != nullptr && n < 16) {
+    args = nullptr;
+    buf[n++] = (uint8_t)strtoul(arg, nullptr, 16);
+  }
+  if (n == 0) {
+    Serial.println(F("[TX] usage: tx 67 5E 00   (сырые байты в панель)"));
+    return;
+  }
+  Serial.print(F("[TX] raw: "));
+  for (uint8_t i = 0; i < n; ++i) { printHex8(buf[i]); Serial.print(' '); }
+  Serial.println();
+  Serial3.write(buf, n);
+  Serial3.flush();
+  gTxFrames++;
+}
+
 // Колбэк из mmi.update(): на каждый входящий байт.
-// Байты одного пакета идут подряд — копим строку и печатаем при паузе > 30 мс.
+// Байты копим в строку и печатаем при паузе > 120 мс (панель шлёт байты с паузами
+// внутри сообщения — при 30 мс сообщения дробились).
 static void sniffRxByte(uint8_t b) {
   uint32_t now = millis();
-  if (sniffLen > 0 && (now - sniffLastMs) > 30) sniffFlush();
+  if (sniffLen > 0 && (now - sniffLastMs) > 120) sniffFlush();
   if (sniffLen == 0) sniffFirstMs = now;
   if (sniffLen >= sizeof(sniffBuf)) sniffFlush();
   sniffBuf[sniffLen++] = b;
   sniffLastMs = now;
   gRxBytes++;
+
+  // трекеры кадра: пара 67 1A = пинг состояния; 0x67 = начинается кадр панели
+  if (sniffLen >= 2 && b == 0x1A && sniffBuf[sniffLen - 2] == 0x67) gInPing = true;
+  if (b == 0x67) gSaw67 = true;
+
+  // БЫСТРЫЙ ACK + ПОДТВЕРЖДЕНИЕ СОБЫТИЯ: терминатор 00 после 0x67 — триггер
+  // устойчив к разрывам сообщений на паузах (раньше буфер начинался не с 67
+  // и подтверждение не отправлялось вовсе). Панель шлёт событие кнопки/колеса
+  // и ждёт от мастера кадр-подтверждение (10 02 30 10 10 10 03 75, приём из
+  // mawart/audi-mmi); без него панель через несколько секунд гасит подсветку.
+  if (gSaw67 && b == 0x00 && sniffLen >= 3) {
+    bool isPingMsg = gInPing;
+    gSuppressAck = true;
+    sniffFlush();
+    gSuppressAck = false;
+    if (gAutoAck && gAckByte != 0x00) {
+      Serial3.write(gAckByte);
+      gTxFrames++;
+      Serial.print(F("[TX] "));
+      printHex8(gAckByte);
+      Serial.println(F(" (fast-ACK)"));
+    }
+    if (gConfirm && !isPingMsg && gRespMode > 0) {
+      if (gRespMode == 1) {
+        uint8_t dummy[8] = {0x10, 0x02, 0x30, 0x10, 0x10, 0x10, 0x03, 0x75};
+        Serial3.write(dummy, sizeof(dummy));
+        gTxFrames++;
+        Serial.println(F("[TX] 10 02 30 10 10 10 03 75 (подтверждение события)"));
+      } else if (gRespMode == 2) {
+        // реакция головы (как в mawart): 10 02 FA <unit> 10 03 cs —
+        // «подсветить кнопку, чей unit-код пришёл в событии»
+        for (size_t i = 0; i < sniffLen; ++i) {
+          bool pr = false;
+          if (decodeUnitCode(sniffBuf[i], pr) > 0) {
+            uint8_t unit = sniffBuf[i];
+            uint8_t cs = (uint8_t)(0x25u + 0xFAu + unit);
+            uint8_t frame[7] = {0x10, 0x02, 0xFA, unit, 0x10, 0x03, cs};
+            Serial3.write(frame, sizeof(frame));
+            gTxFrames++;
+            Serial.print(F("[TX] 10 02 FA "));
+            printHex8(unit);
+            Serial.println(F(" 10 03 .. (подсветка нажатой кнопки)"));
+            break;
+          }
+        }
+      }
+      Serial3.flush();
+    }
+  }
 }
 
 // Колбэк из mmi.write()/mmi.ack(): исходящие кадры.
@@ -300,7 +472,7 @@ static void sniffTxFrame(const uint8_t *data, uint8_t len) {
 }
 
 static void sniffFlushIfIdle() {
-  if (sniffLen > 0 && (millis() - sniffLastMs) > 30) sniffFlush();
+  if (sniffLen > 0 && (millis() - sniffLastMs) > 120) sniffFlush();
 }
 
 // =========================
@@ -559,7 +731,8 @@ static void cmdLine() {
 // capture / btncap: побитовая запись всплесков на RX3 + авто-декодирование UART
 // =========================
 
-static uint16_t capDeltas[160];   // длительности уровней в мкс
+static uint16_t capDeltas[160];   // длительности сегментов в мкс
+static uint8_t capLevels[160];    // РЕАЛЬНЫЙ уровень каждого сегмента (LOW/HIGH)
 static uint8_t capBits[160];      // битовая последовательность (1280 бит, packed)
 
 static inline void capSetBit(uint16_t idx, uint8_t v) {
@@ -584,66 +757,62 @@ static uint8_t captureBurstDeltas() {
   uint8_t n = 0;
   uint32_t lastUs = micros();
   uint32_t lastChange = millis();
-  uint8_t last = LOW;
-  while (n < 160 && millis() - lastChange < 40) {
+  // ВАЖНО: старт может случиться в СЕРЕДИНЕ сегмента (панель шлёт байты с паузами),
+  // поэтому уровни сегментов записываем РЕАЛЬНЫЕ, а не чередованием.
+  uint8_t last = digitalRead(15);
+  while (n < 160 && millis() - lastChange < 120) {
     uint8_t v = digitalRead(15);
     if (v != last) {
       uint32_t now = micros();
       uint32_t d = now - lastUs;
       lastUs = now;
+      capDeltas[n] = (d > 60000) ? 60000 : (uint16_t)d;
+      capLevels[n] = last;  // уровень сегмента, чью длительность измерили
       last = v;
-      capDeltas[n++] = (d > 60000) ? 60000 : (uint16_t)d;
+      n++;
       lastChange = millis();
     }
   }
   return n;
 }
 
-// Декодирование захваченного всплеска: ширина бита (медиана), декод UART,
-// инвертированный вариант и сырые дельты.
-static void printBurstDecode(uint8_t n) {
-  Serial.print(F("[CAP] переходов: "));
-  Serial.println(n);
-  if (n == 0) return;
+// Декодирование захваченного всплеска: байты (capDecoded) + печать.
+static uint8_t capDecoded[16];
+static uint8_t capDecodedLen = 0;
+static uint16_t capDecodedCs = 0;   // скролл-хэш байтов (для детекта пингов)
 
+// Медиана однобитовых дельт (>=8 мкс и <= мин*1.5) — устойчивее минимума
+static uint16_t captureBitUs(uint8_t n) {
   uint16_t minDelta = 0;
   for (uint8_t i = 0; i < n; i++) {
     if (capDeltas[i] >= 8 && (minDelta == 0 || capDeltas[i] < minDelta)) minDelta = capDeltas[i];
   }
+  if (minDelta == 0) return 0;
   uint16_t oneBit[32];
   uint8_t oneBitN = 0;
-  uint16_t bitUs = 0;
-  if (minDelta > 0) {
-    for (uint8_t i = 0; i < n && oneBitN < 32; i++) {
-      if (capDeltas[i] >= 8 && capDeltas[i] <= minDelta + minDelta / 2) oneBit[oneBitN++] = capDeltas[i];
-    }
-    for (uint8_t i = 1; i < oneBitN; i++) {
-      uint16_t v = oneBit[i];
-      int8_t j = i - 1;
-      while (j >= 0 && oneBit[j] > v) { oneBit[j + 1] = oneBit[j]; j--; }
-      oneBit[j + 1] = v;
-    }
-    bitUs = oneBit[oneBitN / 2];
+  for (uint8_t i = 0; i < n && oneBitN < 32; i++) {
+    if (capDeltas[i] >= 8 && capDeltas[i] <= minDelta + minDelta / 2) oneBit[oneBitN++] = capDeltas[i];
   }
-  if (bitUs == 0) {
-    Serial.println(F("[CAP] Вменяемой ширины бита не нашёл. Дельты:"));
-    for (uint8_t i = 0; i < n; i++) { Serial.print(capDeltas[i]); Serial.print(' '); }
-    Serial.println();
-    return;
+  if (oneBitN == 0) return 0;
+  for (uint8_t i = 1; i < oneBitN; i++) {
+    uint16_t v = oneBit[i];
+    int8_t j = i - 1;
+    while (j >= 0 && oneBit[j] > v) { oneBit[j + 1] = oneBit[j]; j--; }
+    oneBit[j + 1] = v;
   }
+  return oneBit[oneBitN / 2];
+}
 
-  Serial.print(F("[CAP] ширина бита ~"));
-  Serial.print(bitUs);
-  Serial.print(F(" мкс => скорость ~"));
-  Serial.println(1000000UL / bitUs);
-  if (capDeltas[0] >= 5000) {
-    Serial.println(F("[CAP] Первый LOW длинный (>5мс) — похоже на wake-паузу перед кадром."));
-  }
-
+// Дельты -> биты -> UART-кадры (старт LOW, 8 бит LSB, стоп HIGH).
+// Уровни берём РЕАЛЬНЫЕ из capLevels — раньше чередование уровней давало
+// инверсию всего потока, если захват начинался не с края сообщения.
+static void decodeBurstBytes(uint8_t n, uint16_t bitUs) {
+  capDecodedLen = 0;
+  capDecodedCs = 0xFFFF;
   uint16_t bitCount = 0;
   bool over = false;
   for (uint8_t i = 0; i < n && !over; i++) {
-    uint8_t level = (i & 1) ? 1 : 0;
+    uint8_t level = capLevels[i] ? 1 : 0;
     uint16_t cnt = (uint16_t)(((uint32_t)capDeltas[i] + bitUs / 2) / bitUs);
     if (cnt == 0) cnt = 1;
     for (uint16_t k = 0; k < cnt; k++) {
@@ -651,46 +820,47 @@ static void printBurstDecode(uint8_t n) {
       capSetBit(bitCount++, level);
     }
   }
-
-  Serial.print(F("[CAP] декодировано ( ! = стоп-бит не на месте): "));
   uint16_t pos = 0;
-  uint8_t decoded = 0;
-  while (pos < bitCount) {
+  while (pos < bitCount && capDecodedLen < 16) {
     while (pos < bitCount && capGetBit(pos)) pos++;
     if ((uint16_t)(pos + 10) > bitCount) break;
     uint8_t val = 0;
     for (uint8_t b = 0; b < 8; b++) {
-      if (!capGetBit((uint16_t)(pos + 1 + b))) val |= (uint8_t)(1u << b);
+      // UART: бит данных «1» = линия HIGH. (раньше здесь стояло !capGetBit —
+      // декодер инвертировал весь поток, и кнопочные кадры выглядели мусором!)
+      if (capGetBit((uint16_t)(pos + 1 + b))) val |= (uint8_t)(1u << b);
     }
-    uint8_t stop = capGetBit((uint16_t)(pos + 9));
-    if (val < 0x10) Serial.print('0');
-    Serial.print(val, HEX);
-    Serial.print(stop ? ' ' : '!');
-    decoded++;
+    capDecoded[capDecodedLen++] = val;
+    capDecodedCs = (uint16_t)(capDecodedCs * 3 + val);
     pos = (uint16_t)(pos + 10);
   }
-  Serial.println();
-  if (over) Serial.println(F("[CAP] Буфер бит переполнен — декодировано начало всплеска."));
+}
 
-  Serial.print(F("[CAP] как инвертированный: "));
-  pos = 0;
-  decoded = 0;
-  while (pos < bitCount) {
-    while (pos < bitCount && !capGetBit(pos)) pos++;
-    if ((uint16_t)(pos + 10) > bitCount) break;
-    uint8_t val = 0;
-    for (uint8_t b = 0; b < 8; b++) {
-      if (!capGetBit((uint16_t)(pos + 1 + b))) val |= (uint8_t)(1u << b);
-    }
-    uint8_t stop = !capGetBit((uint16_t)(pos + 9));
-    if (val < 0x10) Serial.print('0');
-    Serial.print(val, HEX);
-    Serial.print(stop ? ' ' : '!');
-    decoded++;
-    pos = (uint16_t)(pos + 10);
+static void printBurstDecode(uint8_t n) {
+  Serial.print(F("[CAP] переходов: "));
+  Serial.println(n);
+  if (n == 0) return;
+  uint16_t bitUs = captureBitUs(n);
+  if (bitUs == 0) {
+    Serial.println(F("[CAP] Вменяемой ширины бита не нашёл. Дельты:"));
+    for (uint8_t i = 0; i < n; i++) { Serial.print(capDeltas[i]); Serial.print(' '); }
+    Serial.println();
+    return;
+  }
+  Serial.print(F("[CAP] ширина бита ~"));
+  Serial.print(bitUs);
+  Serial.print(F(" мкс => скорость ~"));
+  Serial.println(1000000UL / bitUs);
+  if (capDeltas[0] >= 5000) {
+    Serial.println(F("[CAP] Первый LOW длинный (>5мс) — wake-пауза перед кадром."));
+  }
+  decodeBurstBytes(n, bitUs);
+  Serial.print(F("[CAP] байты: "));
+  for (uint8_t i = 0; i < capDecodedLen; ++i) {
+    printHex8(capDecoded[i]);
+    Serial.print(' ');
   }
   Serial.println();
-
   Serial.print(F("[CAP] дельты мкс: "));
   for (uint8_t i = 0; i < n; i++) { Serial.print(capDeltas[i]); Serial.print(' '); }
   Serial.println();
@@ -715,26 +885,42 @@ static void cmdCapture() {
   applyUartSettings();
 }
 
-// btncap: ловит ДО 6 всплесков подряд — жми РАЗНЫЕ кнопки по очереди!
+// btncap: ловит до 6 СОБЫТИЙ (секундные пинги пропускаются автоматически!)
 static void cmdBtnCap() {
-  Serial.println(F("[BTNCAP] Нажимай РАЗНЫЕ кнопки по очереди (NAV, MEDIA, RADIO, колёса...)."));
-  Serial.println(F("[BTNCAP] Ловлю до 6 всплесков за 40с. Запомни порядок нажатий!"));
+  Serial.println(F("[BTNCAP] Жми кнопки ПО ОДНОЙ (NAV, MEDIA, SETUP, RETURN, колёса...)."));
+  Serial.println(F("[BTNCAP] Секундные пинги пропускаю сам. Ловлю до 6 событий за 60с."));
+  Serial.println(F("[BTNCAP] Запомни порядок нажатий!"));
   Serial3.end();
   pinMode(15, INPUT);
   uint32_t start = millis();
   uint8_t idx = 0;
-  while (idx < 6 && millis() - start < 40000) {
+  uint16_t prevCs = 0xFFFF;
+  uint32_t prevCsMs = 0;
+  while (idx < 6 && millis() - start < 60000) {
     uint8_t n = captureBurstDeltas();
-    if (n == 0) continue;  // 5с тишины — проверится общий таймаут
+    uint32_t nowMs = millis();
+    if (n == 0) continue;
+    uint16_t bitUs = captureBitUs(n);
+    if (bitUs == 0) continue;
+    decodeBurstBytes(n, bitUs);
+    // пинг = тот же хэш, что у предыдущего всплеска, и интервал ~1с
+    bool isPing = (capDecodedCs == prevCs && prevCsMs != 0 &&
+                   nowMs - prevCsMs >= 700 && nowMs - prevCsMs <= 1500);
+    prevCs = capDecodedCs;
+    prevCsMs = nowMs;
+    if (isPing) {
+      Serial.println(F("[BTNCAP] (секундный пинг — пропущен)"));
+      continue;
+    }
     idx++;
-    Serial.print(F("[BTNCAP] ======== всплеск #"));
+    Serial.print(F("[BTNCAP] ======== событие #"));
     Serial.print(idx);
     Serial.println(F(" ========"));
     printBurstDecode(n);
   }
-  Serial.print(F("[BTNCAP] захвачено всплесков: "));
+  Serial.print(F("[BTNCAP] захвачено событий: "));
   Serial.println(idx);
-  Serial.println(F("[BTNCAP] Пришли вывод целиком + список кнопок в порядке нажатия."));
+  Serial.println(F("[BTNCAP] Пришли вывод + список кнопок в порядке нажатия."));
   applyUartSettings();
 }
 
@@ -1013,6 +1199,249 @@ static void sweepTick() {
 }
 
 // =========================
+// res: монитор аналоговой линии RES (кнопки панели — резисторная лестница)
+// Подключение: RES-пин панели (13=Res HU или 14=Res BT) -> A0 Arduino,
+// подтяжка к 5В (внутренняя INPUT_PULLUP), GND панели <-> GND Arduino.
+// Нажимай кнопки — значения analogRead меняются: у каждой кнопки свой уровень.
+// =========================
+
+static bool gResMon = false;
+
+static void resMonTick() {
+  if (!gResMon) return;
+  static int lastA0 = -999, lastA1 = -999;
+  static uint32_t lastMs = 0;
+  int a0 = analogRead(A0);
+  int a1 = analogRead(A1);
+  if ((abs(a0 - lastA0) > 6 || abs(a1 - lastA1) > 6) && millis() - lastMs > 80) {
+    Serial.print(F("[RES] A0(пин14 ResBT)="));
+    Serial.print(a0);
+    Serial.print(F("  A1(пин13 ResHU)="));
+    Serial.println(a1);
+    lastA0 = a0;
+    lastA1 = a1;
+    lastMs = millis();
+  }
+}
+
+// =========================
+// sweep70: перебор ВСЕХ под-команд 70 00..70 1F (enableKeys = 70 12 из этого семейства).
+// Ищем команду, которая включает поток событий кнопок / двигает состояние пинга.
+// =========================
+
+static bool gSweep70 = false;
+static uint8_t gSweep70Idx = 0;
+static uint32_t gSweep70NextMs = 0;
+
+static void sweep70Start() {
+  Serial.println(F("[S70] Перебор 70 00..70 1F по 300мс. Смотри ping(st=..) и нажимай кнопки!"));
+  gSweep70 = true;
+  gSweep70Idx = 0;
+  gSweep70NextMs = millis() + 300;
+}
+
+static void sweep70Tick() {
+  if (!gSweep70) return;
+  if (millis() < gSweep70NextMs) return;
+  if (gSweep70Idx > 0x1F) {
+    gSweep70 = false;
+    Serial.println(F("[S70] Готово. Менялся ли ping(st=..)? Появились ли события кнопок?"));
+    return;
+  }
+  if (gSweep70Idx == 0x11) {  // 70 11 = shutdown — пропускаем, чтобы не усыпить панель
+    gSweep70Idx++;
+    return;
+  }
+  uint8_t payload[2] = {0x70, gSweep70Idx};
+  Serial.print(F("[S70] 70 "));
+  printHex8(gSweep70Idx);
+  Serial.println();
+  sendStxFrame(payload, 2);
+  gSweep70Idx++;
+  gSweep70NextMs = millis() + 300;
+}
+
+// Валидные id кнопок (по таблице rampage128/README)
+static bool isValidBtnId(uint8_t id) {
+  switch (id) {
+    case 0x01: case 0x02: case 0x03: case 0x04:
+    case 0x05: case 0x06: case 0x07: case 0x08:
+    case 0x0A: case 0x0B: case 0x0C: case 0x0D:
+    case 0x0E: case 0x0F: case 0x10: case 0x18: case 0x38:
+      return true;
+  }
+  return false;
+}
+
+// Декод unit-кода кнопки: 0xFE-4*id (вариант A) или 0xFF-2*id (вариант B).
+// Возвращает id (>0) или -1. Формулы взаимно исключаются по чётности.
+static int decodeUnitCode(uint8_t c, bool &pressed) {
+  uint8_t d1 = 0xFE - c;
+  if ((d1 & 0x03) == 0) {
+    uint8_t t = d1 >> 2;
+    if (isValidBtnId(t)) { pressed = false; return t; }
+  }
+  uint8_t d2 = 0xFF - c;
+  if ((d2 & 0x01) == 0) {
+    uint8_t t = d2 >> 1;
+    if (isValidBtnId(t)) { pressed = true; return t; }
+  }
+  return -1;
+}
+
+// =========================
+// sweep68: setLight(on) для каждой из 17 кнопок — ищем управление подсветкой кнопок
+// =========================
+
+static const uint8_t kBtnIds[] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+                                  0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x18, 0x38};
+static constexpr uint8_t kBtnIdCount = sizeof(kBtnIds) / sizeof(kBtnIds[0]);
+
+static bool gSweep68 = false;
+static uint8_t gSweep68Idx = 0;
+static uint32_t gSweep68NextMs = 0;
+
+static void sweep68Start() {
+  Serial.println(F("[S68] setLight(ON) для каждой из 17 кнопок по 400мс."));
+  Serial.println(F("[S68] СМОТРИ: если какая-то кнопка мигнёт — запомни её номер по списку!"));
+  gSweep68 = true;
+  gSweep68Idx = 0;
+  gSweep68NextMs = millis() + 300;
+}
+
+static void sweep68Tick() {
+  if (!gSweep68) return;
+  if (millis() < gSweep68NextMs) return;
+  if (gSweep68Idx >= kBtnIdCount) {
+    gSweep68 = false;
+    Serial.println(F("[S68] Готово. Мигнула ли конкретная кнопка? Номер = позиция в списке."));
+    return;
+  }
+  uint8_t id = kBtnIds[gSweep68Idx];
+  uint8_t payload[3] = {0x68, 0x01, id};
+  Serial.print(F("[S68] setLight ON id="));
+  printHex8(id);
+  Serial.println();
+  sendStxFrame(payload, 3);
+  gSweep68Idx++;
+  gSweep68NextMs = millis() + 800;
+}
+
+// =========================
+// sweep67: перебор 67 XX 00 для всех XX — ищем «тип кадра» головного блока
+// =========================
+
+static bool gSweep67 = false;
+static uint16_t gSweep67Idx = 0;
+static uint32_t gSweep67NextMs = 0;
+
+static void sweep67Start() {
+  Serial.println(F("[S67] Перебор 67 XX 00 для всех XX по 150мс. Смотри реакции панели!"));
+  gSweep67 = true;
+  gSweep67Idx = 0;
+  gSweep67NextMs = millis() + 300;
+}
+
+static void sweep67Tick() {
+  if (!gSweep67) return;
+  if (millis() < gSweep67NextMs) return;
+  if (gSweep67Idx > 0xFF) {
+    gSweep67 = false;
+    Serial.println(F("[S67] Готово. Была ли реакция (новые сообщения/свет/состояние)? На каком XX?"));
+    return;
+  }
+  uint8_t frame[3] = {0x67, (uint8_t)gSweep67Idx, 0x00};
+  Serial.print(F("[S67] 67 "));
+  printHex8((uint8_t)gSweep67Idx);
+  Serial.println(F(" 00"));
+  Serial3.write(frame, 3);
+  Serial3.flush();
+  gTxFrames++;
+  gSweep67Idx++;
+  gSweep67NextMs = millis() + 150;
+}
+
+// =========================
+// sweepbyte: перебор СЫРЫХ байтов 00..FF в RX панели — поиск команды-опроса кнопок.
+// 0x30 уже известен как keep-alive; его «соседи» могут оказаться опросом!
+// =========================
+
+static bool gSweepByte = false;
+static uint16_t gSweepByteIdx = 0;
+static uint32_t gSweepByteNextMs = 0;
+
+static void sweepByteStart() {
+  Serial.println(F("[SB] Перебор сырых байтов 00..FF в RX панели по 300мс (~78с)."));
+  Serial.println(F("[SB] ЖМИ КНОПКИ во время перебора! Новые [RX] после байта = нашли опрос!"));
+  gSweepByte = true;
+  gSweepByteIdx = 0;
+  gSweepByteNextMs = millis() + 300;
+}
+
+static void sweepByteTick() {
+  if (!gSweepByte) return;
+  if (millis() < gSweepByteNextMs) return;
+  if (gSweepByteIdx > 0xFF) {
+    gSweepByte = false;
+    Serial.println(F("[SB] Готово. Были ли [RX] после какого-то байта во время нажатий?"));
+    return;
+  }
+  Serial.print(F("[SB] байт "));
+  printHex8((uint8_t)gSweepByteIdx);
+  Serial.println(F(" -> панель"));
+  Serial3.write((uint8_t)gSweepByteIdx);
+  gSweepByteIdx++;
+  gSweepByteNextMs = millis() + 300;
+}
+
+// =========================
+// rxtest: замер надёжности RX — шлём N команд illum, считаем 7E ACK от панели.
+// 10/10 = RX читает надёжно; меньше = уровень TX панели маргинальный (нужен компаратор).
+// Запускать СРАЗУ после [HAND] (в окне жизни панели).
+// =========================
+
+static bool gRxTest = false;
+static uint8_t gRxTestSent = 0;
+static uint32_t gRxTestAck0 = 0;
+static uint32_t gRxTestNextMs = 0;
+static constexpr uint8_t kRxTestN = 10;
+
+static void rxTestStart() {
+  gRxTest = true;
+  gRxTestSent = 0;
+  gRxTestAck0 = gPanelAcks;
+  gRxTestNextMs = millis() + 300;
+  Serial.print(F("[RXTEST] шлю "));
+  Serial.print(kRxTestN);
+  Serial.println(F(" команд illum (по 300мс), считаю 7E ACK..."));
+}
+
+static void rxTestTick() {
+  if (!gRxTest) return;
+  if (gRxTestSent >= kRxTestN) {
+    gRxTest = false;
+    uint32_t acks = gPanelAcks - gRxTestAck0;
+    Serial.print(F("[RXTEST] RESULT: ACK "));
+    Serial.print(acks);
+    Serial.print('/');
+    Serial.println(kRxTestN);
+    if (acks >= kRxTestN) {
+      Serial.println(F("[RXTEST] RX читает надёжно — проблема не в приёме!"));
+    } else {
+      Serial.println(F("[RXTEST] ACK теряются! Уровень TX панели маргинальный (2.8В vs порог 3.0В)."));
+      Serial.println(F("[RXTEST] Фиксы: 1) подтяжка 2.2к к 5V на линии TX панели; 2) компаратор LM393 (опора ~3.8В);"));
+      Serial.println(F("[RXTEST] 3) транзисторный инвертор с делителем. После фикса повтори rxtest."));
+    }
+    return;
+  }
+  if (millis() >= gRxTestNextMs) {
+    mmi.setIllumination(0xFF);
+    gRxTestSent++;
+    gRxTestNextMs = millis() + 300;
+  }
+}
+
+// =========================
 // Команды из монитора порта (USB Serial), завершение строки — Enter
 // =========================
 
@@ -1034,6 +1463,25 @@ static void printHelp() {
   Serial.println(F("[HELP]   keys          — отправить enableKeys() вручную"));
   Serial.println(F("[HELP]   cmd <hex..>   — произвольный кадр, напр. cmd 70 11 (shutdown)"));
   Serial.println(F("[HELP]   sweep         — перебор вероятных команд панели (следи за подсветкой!)"));
+  Serial.println(F("[HELP]   sweep70       — перебор 70 00..70 1F (искать включение событий кнопок)"));
+  Serial.println(F("[HELP]   sweep68       — setLight ON по всем 17 кнопкам (искать подсветку кнопок)"));
+  Serial.println(F("[HELP]   sweep67       — перебор 67 XX 00 для всех XX (искать тип кадра головы)"));
+  Serial.println(F("[HELP]   sweepbyte     — перебор сырых байтов 00..FF в RX панели (искать опрос кнопок)"));
+  Serial.println(F("[HELP]   echo5e on|off — эхо пингов с адресом 5E (голова отвечает пингу кадром)"));
+  Serial.println(F("[HELP]   pingj794 on|off — немедленный ответ кадром J794 на каждый пинг панели"));
+  Serial.println(F("[HELP]   rxtest        — замер надёжности RX (10 команд → счёт 7E ACK)"));
+  Serial.println(F("[HELP]   echo on|off   — эхо-ответ на пинги панели тем же кадром"));
+  Serial.println(F("[HELP]   ackb <hex>    — байт ACK для кадров панели (06/7E, 0 = молчание)"));
+  Serial.println(F("[HELP]   confirm on|off— кадр-подтверждение события кнопки"));
+  Serial.println(F("[HELP]   resp 0|1|2    — тип подтверждения (2 = подсветить нажатую кнопку)"));
+  Serial.println(F("[HELP]   ping30 on|off — keep-alive вкл/выкл (против сна панели)"));
+  Serial.println(F("[HELP]   ka <hex> <ms> — байт и интервал keep-alive (30 200 / 5A 50 на 19200)"));
+  Serial.println(F("[HELP]   j794 on|off   — родной keep-alive головы (67 3A FD..) каждые 10с"));
+  Serial.println(F("[HELP]   highcmd on|off — highlight 64 99 01 в цикле (ВЫКЛ: панель на ней виснет!)"));
+  Serial.println(F("[HELP]   tx <hex..>    — сырые байты в панель, напр. tx 67 5E 00"));
+  Serial.println(F("[HELP]   echo all|on|off — эхо кадров панели обратно (all = все)"));
+  Serial.println(F("[HELP]   res           — монитор кнопок на RES-линии (A0, подтяжка к 5V)"));
+  Serial.println(F("[HELP]   hand on|off   — авто-рукопожатие при пробуждении панели"));
   Serial.println(F("[HELP]   illum <hex>   — яркость подсветки, напр. illum FF"));
   Serial.println(F("[HELP]   high <hex>    — яркость кнопок, напр. high 99"));
   Serial.println(F("[HELP]   reset         — сбросить счётчики и парсер пакетов"));
@@ -1051,6 +1499,22 @@ static void handleCommand(char *line) {
   if (gSweeping) {
     gSweeping = false;
     Serial.println(F("[SWEEP] остановлен командой"));
+  }
+  if (gSweep70) {
+    gSweep70 = false;
+    Serial.println(F("[S70] остановлен командой"));
+  }
+  if (gSweep68) {
+    gSweep68 = false;
+    Serial.println(F("[S68] остановлен командой"));
+  }
+  if (gSweep67) {
+    gSweep67 = false;
+    Serial.println(F("[S67] остановлен командой"));
+  }
+  if (gSweepByte) {
+    gSweepByte = false;
+    Serial.println(F("[SB] остановлен командой"));
   }
   if (gScanning) {
     gScanning = false;
@@ -1184,6 +1648,178 @@ static void handleCommand(char *line) {
     sweepStart();
     return;
   }
+  if (strcmp(cmd, "sweep70") == 0) {
+    sweep70Start();
+    return;
+  }
+  if (strcmp(cmd, "sweep68") == 0) {
+    sweep68Start();
+    return;
+  }
+  if (strcmp(cmd, "sweep67") == 0) {
+    sweep67Start();
+    return;
+  }
+  if (strcmp(cmd, "rxtest") == 0) {
+    rxTestStart();
+    return;
+  }
+  if (strcmp(cmd, "sweepbyte") == 0) {
+    sweepByteStart();
+    return;
+  }
+  if (strcmp(cmd, "highcmd") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (arg && strcmp(arg, "on") == 0) {
+      gHighCmd = true;
+      Serial.println(F("[HC] highlight 64 99 01 в цикле ВКЛ (осторожно: панель на ней виснет!)"));
+    } else {
+      gHighCmd = false;
+      Serial.println(F("[HC] highlight 64 99 01 в цикле ВЫКЛ (безопасный режим)"));
+    }
+    return;
+  }
+  if (strcmp(cmd, "j794") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (arg && strcmp(arg, "off") == 0) {
+      gJ794 = false;
+      Serial.println(F("[J794] keep-alive головы выключен"));
+    } else {
+      gJ794 = true;
+      gJ794NextMs = millis();
+      Serial.println(F("[J794] keep-alive 67 3A FD FF FF FF FF DF F2 53 каждые 10с включен"));
+    }
+    return;
+  }
+  if (strcmp(cmd, "ka") == 0) {
+    char *a1 = strtok(nullptr, " ");
+    char *a2 = strtok(nullptr, " ");
+    if (a1) gKaByte = (uint8_t)strtoul(a1, nullptr, 16);
+    if (a2) gKaInterval = strtoul(a2, nullptr, 10);
+    Serial.print(F("[KA] keep-alive: байт "));
+    printHex8(gKaByte);
+    Serial.print(F(" каждые "));
+    Serial.print(gKaInterval);
+    Serial.println(F(" мс"));
+    return;
+  }
+  if (strcmp(cmd, "ping30") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (arg && strcmp(arg, "off") == 0) {
+      gPing30 = false;
+      Serial.println(F("[PING30] keep-alive выключен"));
+    } else {
+      gPing30 = true;
+      Serial.print(F("[PING30] keep-alive включен: байт "));
+      printHex8(gKaByte);
+      Serial.print(F(" каждые "));
+      Serial.print(gKaInterval);
+      Serial.println(F(" мс"));
+    }
+    return;
+  }
+  if (strcmp(cmd, "resp") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (!arg) {
+      Serial.println(F("[RESP] usage: resp 0|1|2  (0=нет, 1=dummy NEXT, 2=подсветить нажатую кнопку)"));
+      return;
+    }
+    gRespMode = (uint8_t)strtoul(arg, nullptr, 10);
+    Serial.print(F("[RESP] режим подтверждения: "));
+    Serial.println(gRespMode);
+    return;
+  }
+  if (strcmp(cmd, "confirm") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (arg && strcmp(arg, "off") == 0) {
+      gConfirm = false;
+      Serial.println(F("[CONFIRM] кадр-подтверждение события выключен"));
+    } else {
+      gConfirm = true;
+      Serial.println(F("[CONFIRM] кадр-подтверждение события включен"));
+    }
+    return;
+  }
+  if (strcmp(cmd, "ackb") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (!arg) {
+      Serial.println(F("[UART] usage: ackb 06|7E|0  (0 = не слать ACK вовсе)"));
+      return;
+    }
+    gAckByte = (uint8_t)strtoul(arg, nullptr, 16);
+    Serial.print(F("[UART] байт ACK для кадров панели: "));
+    if (gAckByte == 0) Serial.print(F("НЕТ (молчание)"));
+    else printHex8(gAckByte);
+    Serial.println();
+    return;
+  }
+  if (strcmp(cmd, "tx") == 0) {
+    cmdTxRaw(nullptr);
+    return;
+  }
+  if (strcmp(cmd, "echo") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (arg && strcmp(arg, "all") == 0) {
+      gEchoPing = true;
+      gEchoAll = true;
+      Serial.println(F("[ECHO] эхо ВСЕХ кадров панели включен"));
+    } else if (arg && strcmp(arg, "on") == 0) {
+      gEchoPing = true;
+      gEchoAll = false;
+      Serial.println(F("[ECHO] эхо-ответ на пинги включен"));
+    } else {
+      gEchoPing = false;
+      gEchoAll = false;
+      Serial.println(F("[ECHO] эхо-ответ выключен"));
+    }
+    return;
+  }
+  if (strcmp(cmd, "hand") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (arg && strcmp(arg, "off") == 0) {
+      gHandEnabled = false;
+      gActStep = 0;
+      Serial.println(F("[HAND] авто-рукопожатие ВЫКЛ (enableKeys/подсветка слаться не будут, ACK продолжат)"));
+    } else {
+      gHandEnabled = true;
+      Serial.println(F("[HAND] авто-рукопожатие ВКЛ"));
+    }
+    return;
+  }
+  if (strcmp(cmd, "res") == 0) {
+    gResMon = !gResMon;
+    if (gResMon) {
+      pinMode(A0, INPUT_PULLUP);
+      pinMode(A1, INPUT_PULLUP);
+      Serial.println(F("[RES] монитор A0(ResBT пин14) + A1(ResHU пин13) включен (подтяжка к 5V)."));
+      Serial.println(F("[RES] Жми кнопки панели и крути колесо — смотри изменения значений!"));
+    } else {
+      Serial.println(F("[RES] монитор выключен"));
+    }
+    return;
+  }
+  if (strcmp(cmd, "echo5e") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (arg && strcmp(arg, "on") == 0) {
+      gEcho5E = true;
+      Serial.println(F("[E5E] эхо пингов с адресом 5E (как у головы) включен"));
+    } else {
+      gEcho5E = false;
+      Serial.println(F("[E5E] выключен"));
+    }
+    return;
+  }
+  if (strcmp(cmd, "pingj794") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (arg && strcmp(arg, "on") == 0) {
+      gPingJ794 = true;
+      Serial.println(F("[PJ794] немедленный ответ кадром J794 на каждый пинг панели включен"));
+    } else {
+      gPingJ794 = false;
+      Serial.println(F("[PJ794] выключен"));
+    }
+    return;
+  }
   if (strcmp(cmd, "reset") == 0) {
     gRxBytes = gValidFrames = gTxFrames = gEvents = 0;
     mmi.resetParser();
@@ -1261,7 +1897,29 @@ void loop() {
   pollUsbCommands();
   scanTick();
   sweepTick();
+  sweep70Tick();
+  sweep68Tick();
+  sweep67Tick();
+  sweepByteTick();
+  rxTestTick();
+  resMonTick();
   activationTick();
+
+  // Keep-alive: сырой байт в RX панели (байт/интервал настраиваются командой ka)
+  if (gPing30 && millis() >= gPing30NextMs) {
+    Serial3.write(gKaByte);
+    gPing30NextMs = millis() + gKaInterval;
+  }
+
+  // Keep-alive J794: родной кадр головы каждые 10 секунд — держит панель включённой
+  // и (по реверсу Neilsproject) открывает передачу нажатий кнопок в формате 10 02 XX YY 10 03
+  if (gJ794 && millis() >= gJ794NextMs) {
+    Serial3.write(kJ794KeepAlive, sizeof(kJ794KeepAlive));
+    Serial3.flush();
+    gTxFrames++;
+    Serial.println(F("[J794] 67 3A FD FF FF FF FF DF F2 53 (keep-alive головы)"));
+    gJ794NextMs = millis() + 10000;
+  }
 
   mmi.update(onMmiEvent);
 
