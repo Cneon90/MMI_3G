@@ -1,0 +1,61 @@
+8020: CF 3F FF              LDS #opr16i  #$3FFF
+8023: 18 0B FE 00 16        MOVB #opr8i, opr16a1  #$FE, $0016
+8028: 18 0B 00 00 17        MOVB #opr8i, opr16a1  #$00, $0017
+802D: 18 0B C0 00 1C        MOVB #opr8i, opr16a1  #$C0, $001C
+8032: 18 0B 25 00 11        MOVB #opr8i, opr16a1  #$25, $0011
+8037: CE B7 EE              LDX #opr16i  #$B7EE
+803A: ED 31                 LDY oprx0_xysp  2,X+
+803C: A6 34                 LDAA oprx0_xysp  5,X+
+803E: 27 3C                 BEQ rel8  $007C
+8040: 2A 02                 BPL rel8  $0044
+8042: 1A 02                 LEAX oprx0_xysp  2,X
+8044: 85 60                 BITA #opr8i  #$60
+8046: 26 04                 BNE rel8  $004C
+8048: ED 1E                 LDY oprx0_xysp  -2,X
+804A: 20 F0                 BRA rel8  $003C
+804C: 34                    PSHX  
+804D: 97                    TSTA  
+804E: 2B 10                 BMI rel8  $0060
+8050: B7                    EXG abcdxys,abcdxys  
+8051: 64 A3                 LSR oprx0_xysp  ?xb:A3
+8053: 1E EE 1C              BRSET opr16a, msk8, rel8  $EE1C
+8056: 18 0A 70              MOVB oprx0_xysp, oprx9_xysp1  ?xb:70
+8059: 30                    PULX  
+805A: 04 B4 F9              DBEQ abdxys, rel9  loop, $0056
+805D: 30                    PULX  
+805E: 20 DC                 BRA rel8  $003C
+8060: EC 1E                 LDD oprx0_xysp  -2,X
+8062: 3B                    PSHD  
+8063: 18 0D 1B              MOVB oprx0_xysp, opr16a1  -5,X
+8066: 00                    BGND  
+807C: CE 25 1A              LDX #opr16i  #$251A
+807F: C7                    CLRB  
+8080: 20 02                 BRA rel8  $0084
+8082: 6C 31                 STD oprx0_xysp  2,X+
+8084: 8E 2E D7              CPX #opr16i  #$2ED7
+8087: 25 F9                 BCS rel8  $0082
+8089: 18 0B 7F 00 10        MOVB #opr8i, opr16a1  #$7F, $0010
+808E: 16 80 B9              JSR opr16a  $80B9
+8091: 20 FE                 BRA rel8  $0091
+8093: 1B                    DES  
+8094: 9F F6                 CPS opr8a  $F6
+8096: 03                    DEY  
+8097: 45                    ROLA  
+8098: 6B 80                 STAB oprx0_xysp  ?xb:80
+809A: 1C 03 45              BSET opr16a, msk8  $0345
+809D: 01                    .byte $01
+
+--- CALLS ---
+808E -> 100B9
+
+--- BRANCHES ---
+803E -> 807C
+8040 -> 8044
+8046 -> 804C
+804A -> 803C
+804E -> 8060
+805A -> 8056
+805E -> 803C
+8080 -> 8084
+8087 -> 8082
+8091 -> 8091

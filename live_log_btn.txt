@@ -1,0 +1,26 @@
+--- boot ---
+
+[SNIFF] сырые байты включены
+
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=0 валидных кадров=0 TX кадров=1 событий=0
+[J794] 67 3A FD FF FF FF FF DF F2 53 (keep-alive головы)
+
+>>> wake
+[WAKE] BREAK: RX панели в LOW на 80мс...
+[WAKE] Готово. Жди пинг панели и [HAND].
+
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=0 валидных кадров=0 TX кадров=2 событий=0
+
+--- btncap: ЖМИ КНОПКИ (60с) ---
+[BTNCAP] захвачено событий: 0
+[BTNCAP] Пришли вывод + список кнопок в порядке нажатия.
+[UART] применено: baud=9600 mode=8E1
+[J794] 67 3A FD FF FF FF FF DF F2 53 (keep-alive головы)
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=0 валидных кадров=0 TX кадров=3 событий=0
+
+[WAKE] BREAK: RX панели в LOW на 80мс...
+[WAKE] Готово. Жди пинг панели и [HAND].
+

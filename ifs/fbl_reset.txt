@@ -1,0 +1,45 @@
+8020: CF 3F FF  LDS #opr16i  #$3FFF
+8023: 18 0B FE 00 16  MOVB #opr8i, opr16a1  #$FE, $0016
+8028: 18 0B 00 00 17  MOVB #opr8i, opr16a1  #$00, $0017
+802D: 18 0B C0 00 1C  MOVB #opr8i, opr16a1  #$C0, $001C
+8032: 18 0B 25 00 11  MOVB #opr8i, opr16a1  #$25, $0011
+8037: CE B7 EE  LDX #opr16i  #$B7EE
+803A: ED 31  LDY oprx0_xysp  A,X
+803C: A6 34  LDAA oprx0_xysp  B,Y
+803E: 27 3C  BEQ rel8  $007C
+8040: 2A 02  BPL rel8  $0044
+8042: 1A  .byte $1A
+8043: 02  INY  
+8044: 85 60  BITA #opr8i  #$60
+8046: 26 04  BNE rel8  $004C
+8048: ED 1E  LDY oprx0_xysp  -2,X
+804A: 20 F0  BRA rel8  $003C
+804C: 34  PSHX  
+804D: 97  TSTA  
+804E: 2B 10  BMI rel8  $0060
+8050: B7  EXG abcdxys,abcdxys  
+8051: 64 A3 1E  LSR oprx0_xysp  off8?,Y
+8054: EE 1C  LDX oprx0_xysp  -4,X
+8056: 18 0A 70  MOVB oprx0_xysp, oprx9_xysp1  16,PC
+8059: 30  PULX  
+805A: 04 B4 F9  DBEQ abdxys, rel9  loop, $0056
+805D: 30  PULX  
+805E: 20 DC  BRA rel8  $003C
+8060: EC 1E  LDD oprx0_xysp  -2,X
+8062: 3B  PSHD  
+8063: 18 0D 1B  MOVB oprx0_xysp, opr16a1  -5,X
+8066: 00  BGND  
+8067: 10  CLC  
+8068: 18 0B 7F 00 10  MOVB #opr8i, opr16a1  #$7F, $0010
+806D: EE 1C  LDX oprx0_xysp  -4,X
+806F: E6 70  LDAB oprx0_xysp  16,PC
+8071: 18 6B 30  GSTAB oprx0_xysp  A,X
+8074: AD 80 25  CPY oprx0_xysp  off8,X
+8077: F7 30 30  TST opr16a  $3030
+807A: 20 C0  BRA rel8  $003C
+807C: CE 25 1A  LDX #opr16i  #$251A
+807F: C7  CLRB  
+8080: 20 02  BRA rel8  $0084
+8082: 6C 31  STD oprx0_xysp  A,X
+8084: 8E 2E D7  CPX #opr16i  #$2ED7
+8087: 25 F9  BCS rel8  $0082

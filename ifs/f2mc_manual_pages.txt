@@ -1,0 +1,257 @@
+===== PDF page 24 =====
+9
+CHAPTER 2  MEMORY SPACE
+2.3 Bank Addressing Mode
+The bank addressing mode of the F2MC-16LX specifies the upper 8 bits of an address 
+using a bank register for use, and the remaining 16 bits using an instruction.
+■ Bank Addressing Mode
+In the bank addressing mode , the 16-Mbyte memory space is divided into 256 banks of 64-Kbyte, and the
+corresponding bank to each space is specified by the following 4 bank registers.
+● Program bank register (PCB)
+A 64-Kbyte bank specified using the PCB register is called a program (PC) space.  It is used to hold mainly
+instruction codes, vector tables, and immediate data.
+● Data bank register (DTB)
+A 64-Kbyte bank specified using the DT B register is called a data (DT) space.  It is used to hold mainly
+readable/writable data and control/data registers for internal and external resources.
+● User stack bank register (USB) and system stack bank register (SSB)
+A 64-Kbyte bank specified using the US B or SSB register is called a stack (SP) space.  It is accessed when
+the execution of a push or pop instruction or interrupt handling is performed and which to be used, the USB
+or SSB register, is determined according to the S flag in the condition code register to save register contents
+and a stack access occurs.
+● Additional data bank register (ADB)
+A 64-Kbyte bank specified using the ADB register is called an additional (AD) space.   It is used to hold
+mainly data overflowing from the DT space.
+Each instruction is assigned with one of the defa ult spaces by each addressing listed in Table 2.3-1 to
+improve instruction code efficiency. 
+Table 2.3-1  Default Spaces
+Default space Addressing
+Program space PC-indirect, program access, branch type
+Data space @A, addr16, dir, or addressing using @RW0, @RW1, @RW4, or @RW5
+Stack space Addressing using PUSHW, POPW, @RW3, @RW7, or @SP
+Additional space Addressing using @RW2 or @RW6
+
+===== PDF page 56 =====
+41
+CHAPTER 6
+INTERRUPT HANDLING
+This chapter describes the interrupt function and 
+operation of F2MC-16LX.
+6.1  Interrupt Handling
+6.2  Hardware Interrupt Operation Flow
+6.3  Interrupt Handling Flowchart and Saving the Contents of Registers
+6.4  Interrupt Vectors
+6.5  Extended Intelligent I/O Service
+6.6  Interrupt Control Register (ICR)
+6.7  Meanings of the Bits of Interrupt Control Register (ICR)
+6.8  Extended Intelligent I/O Service Descriptor (ISD)
+6.9  Registers of Extended Intelligent I/O Service Descriptor
+6.10  Exception Processing
+
+===== PDF page 58 =====
+43
+CHAPTER 6  INTERRUPT HANDLING
+(1) Saves the data (12 bytes) held by the following re gisters into the memory ar ea indicated by the system
+stack bank register (SSB) and the system stack pointer (SSP).
+• Processor status (PS)
+• Program counter (PC)
+• Program bank register (PCB)
+• Data bank register (DTB)
+• Additional data bank register (ADB)
+• Direct page register (DPR)
+• Accumulator (A)
+(2) Reads the interrupt vector in 3 bytes to PC and PCB.
+(3) Updates the ILM register in the PS to the level setting value of the accepted interrupt request and sets
+the S flag in the CCR register.
+(4) Initiates the instruction execution, starting with the address indicated by the interrupt vector.
+For the INT instruction, the ILM re gister is not updated and the I fl ag in the CCR register is cleared.
+Subsequent interrupt requests are put to the pending state.
+As a special case, hardware interrupt requests canno t be accepted during writing into an I/O area.  This is
+intended to avoid the CPU malfunction, which might otherwise be caused by the occurrence of an interrupt
+request while the related data in the interrupt control registers for the resources are being rewritten.
+
+===== PDF page 60 =====
+45
+CHAPTER 6  INTERRUPT HANDLING
+6.3 Interrupt Handling Flowchart and Saving the Contents of 
+Registers
+Figure 6.3-1 shows the interrupt handling flowchart and Figure 6.3-2 shows how the 
+contents of the registers are saved with interrupt handling. 
+■ Interrupt Handling Flowchart
+Figure 6.3-1  Interrupt Handling Flowchart
+I: Flag in the CCR
+ILM: Level register that holds a level value, 
+referenced by the CPU
+IF: Interrupt request by an internal resource
+IE: Interrupt enable flag for an internal  resource
+ISE: EI2OS enable flag
+IL: Interrupt request level of an internal resource
+S: Flag in the CCRI & IF & IE=1
+NO
+Fetch and decode next 
+Save the contents of PS, PC, 
+AND
+ILM > IL 
+YES
+NO
+ISE=1
+YES
+NO
+INT instruction
+YES
+instruction
+NO
+YES
+Update PC
+Execute normal
+instruction
+ 
+Perform extended intelligent
+I/O service processing
+S ← 1
+Fetch an interrupt vector
+PCB, DTB, ADB, DPR, and A
+into the SSP stack. Then, ILM=IL.
+String-
+processing
+completed
+Save the contents of PS, 
+PC, PCB, DTB, ADB, DPR,
+and A into the SSP stack.
+Then, I = 0 and ILM = IL. 
+instruction repetition
+
+===== PDF page 62 =====
+47
+CHAPTER 6  INTERRUPT HANDLING
+6.4 Interrupt Vectors
+Interrupt vectors are stored at addresses FFFC00H to FFFFFFH as shown in Table 6.4-1 
+Interrupt vectors share the same area for both hardware interrupt and software 
+interrupt.
+■ Interrupt Vectors 
+*1: Because the vector area for the CALLV instruction is also used as the vector area for INT #vct8 (#0 to #7) when the PCB is "FFH", care 
+should be taken in using a vector for the CALLV instruction.
+*2: It becomes a reset vector.
+*3: It becomes a vector for exception processing.
+Table 6.4-1  Interrupt Vectors
+Interrupt 
+request
+Vector address 
+L
+Vector address 
+H
+Vector address
+bank Mode register
+INT0  *1 FFFFFCH FFFFFDH FFFFFEH Not used
+INT1  *1 FFFFF8H FFFFF9H FFFFFAH Not used
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+INT7  *1 FFFFE0H FFFFE1H FFFFE2H Not used
+INT8  *2 FFFFDCH FFFFDDH FFFFDEH FFFFDFH
+INT9 FFFFD8H FFFFD9H FFFFDAH Not used
+INT10  *3 FFFFD4H FFFFD5H FFFFD6H Not used
+INT11 FFFFD0H FFFFD1H FFFFD2H Not used
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+•
+INT 254 FFFC04H FFFC05H FFFC06H Not used
+INT 254  FFFC00H FFFC01H FFFC02H Not used
+
+===== PDF page 310 =====
+295
+APPENDIX
+This appendix includes lists and maps of instructions 
+for the F2MC-16LX.
+APPENDIX A  Explanation of Instruction Lists
+APPENDIX B  F2MC-16LX Instruction Lists (351 Instructions)
+APPENDIX C  F2MC-16LX Instruction Maps
+
+===== PDF page 334 =====
+319
+APPENDIX C  F2MC-16LX Instruction Maps
+APPENDIX C F2MC-16LX Instruction Maps
+This appendix describes F2MC-16LX instruction maps.
+C.1  Structure of the Instruction Map
+C.2  Basic Page Map
+C.3  Bit Operation Instruction Map
+C.4  Character String Operation Instruction Map
+C.5  2-byte Instruction Map
+C.6  ea-type Instruction Map
+C.7  MOVEA RWi, ea Instruction Map
+C.8  MOV Ri, ea Instruction Map
+C.9  MOVW RWi, ea Instruction Map
+C.10  MOV ea, Ri Instruction Map
+C.11  MOVW ea, RWi Instruction Map
+C.12  XCH Ri, ea Instruction Map
+C.13  XCHW RWi, ea Instruction Map
+
+===== PDF page 335 =====
+320
+APPENDIX
+C.1 Structure of the Instruction Map
+Since the instruction code of the F2MC-16LX consists of one- and two-byte instructions, 
+the instruction map consists of more than one page that can be used for one- and two- 
+byte instructions.
+■ Structure of the Instruction Map
+Figure C-1 shows the structure of the instruction map.
+Figure C-1  Structure of the Instruction Map
+The instruction code is described on the basic page map for one-byte instructions (such as the NOP
+instruction). For two-byte instructions (such as the MOVS instruction), see the basic page map to find the
+name of the map that describes the second byte of the instruction code to be referenced next.
+Figure C-2 shows the relationship between actual instruction codes and instruction maps.
+Basic page map : First byte
+Bit operation 
+instruction
+Character string 
+operation 
+instruction
+2-byte 
+instructions
+ea-type 
+instruction × 9 : Second byte
+
+===== PDF page 336 =====
+321
+APPENDIX C  F2MC-16LX Instruction Maps
+Figure C-2  Relationship Between Actual Instruction Codes and Instruction Maps
+*:  Extended page map is a generic name for bit operation instruction, character string
+operation instruction, 2-byte instruction, and ea-type instruction. More than one extended
+page map exists for each type of instruction.
+May not exist for 
+some instruction.
+The length varies 
+depending on 
+instructions.
+Instruction 
+code First byte Second byte Operand Operand . . .
+[Basic page map]
+XY
++Z
+[Extended page map]*
+UV
++W
+

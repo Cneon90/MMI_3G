@@ -1,0 +1,602 @@
+--- boot ---
+eKeys) и/или запусти capture.
+[TX @4022] 10 02 60 FF 10 03 84 
+[TX @4046] 10 02 60 FF 10 03 84 
+[RX @4033] 7E 7E 
+[TX] 06 (auto-ACK)
+[TX @4330] 10 02 60 FF 10 03 84 
+[RX @4342] 7E (ACK панели)
+
+[SNIFF] сырые байты включены
+[TX @4638] 10 02 60 FF 10 03 84 
+[RX @4652] 7E (ACK панели)
+[TX @4946] 10 02 60 FF 10 03 84 
+[TX @5006] 10 02 60 FF 10 03 84 
+[RX @4961] 7E (ACK панели)
+[TX @5256] 10 02 60 FF 10 03 84 
+[TX @5565] 10 02 60 FF 10 03 84 
+
+>>> cmd 70 00
+[TX @5849] 10 02 70 00 10 03 95
+[TX @5874] 10 02 60 FF 10 03 84 
+[RXTEST] RESULT: ACK 9/10
+[RXTEST] ACK теряются! Уровень TX панели маргинальный (2.8В vs порог 3.0В).
+[RXTEST] Фиксы: 1) подтяжка 2.2к к 5V на линии TX панели; 2) компаратор LM393 (опора ~3.8В);
+[RXTEST] 3) транзисторный инвертор с делителем. После фикса повтори rxtest.
+[TX @5965] 10 02 60 FF 10 03 84 
+
+>>> cmd 70 01
+[TX @6412] 10 02 70 01 10 03 96
+[TX @6924] 10 02 60 FF 10 03 84 
+
+>>> cmd 70 05
+[TX @6971] 10 02 70 05 10 03 9A
+
+>>> cmd 70 15
+[TX @7533] 10 02 70 15 10 03 AA
+[TX @7883] 10 02 60 FF 10 03 84 
+
+>>> cmd 70 16
+[TX @8090] 10 02 70 16 10 03 AB
+
+>>> cmd 70 17
+[TX @8649] 10 02 70 17 10 03 AC
+[TX @8842] 10 02 60 FF 10 03 84 
+
+>>> cmd 70 1C
+[TX @9207] 10 02 70 1C 10 03 B1
+
+--- illum 650мс + ЖМИ КНОПКИ 120с ---
+[TX @9801] 10 02 60 FF 10 03 84 
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=29 событий=0
+
+[TX @10760] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @10789] 10 02 60 FF 10 03 84 
+
+[TX @11719] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @11802] 10 02 60 FF 10 03 84 
+
+[TX @12678] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @12815] 10 02 60 FF 10 03 84 
+
+[TX @13637] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @13833] 10 02 60 FF 10 03 84 
+
+[TX @14596] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @14843] 10 02 60 FF 10 03 84 
+
+[TX @15555] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @15868] 10 02 60 FF 10 03 84 
+
+[TX @16514] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @16891] 10 02 60 FF 10 03 84 
+
+[TX @17473] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @17915] 10 02 60 FF 10 03 84 
+
+[TX @18432] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @18939] 10 02 60 FF 10 03 84 
+[TX @19391] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @19966] 10 02 60 FF 10 03 84 
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=49 событий=0
+[TX @20350] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @20982] 10 02 60 FF 10 03 84 
+[TX @21310] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @21997] 10 02 60 FF 10 03 84 
+[TX @22269] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @23021] 10 02 60 FF 10 03 84 
+[TX @23229] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @24047] 10 02 60 FF 10 03 84 
+[TX @24188] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @25070] 10 02 60 FF 10 03 84 
+[TX @25148] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @26085] 10 02 60 FF 10 03 84 
+[TX @26107] 10 02 60 FF 10 03 84 
+
+[TX @27067] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @27109] 10 02 60 FF 10 03 84 
+
+[TX @28026] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @28132] 10 02 60 FF 10 03 84 
+
+[TX @28985] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @29156] 10 02 60 FF 10 03 84 
+
+[TX @29943] 10 02 60 FF 10 03 84 
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=69 событий=0
+
+[CMD] setIllumination()
+[TX @30181] 10 02 60 FF 10 03 84 
+
+[TX @30903] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @31204] 10 02 60 FF 10 03 84 
+
+[TX @31863] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @32220] 10 02 60 FF 10 03 84 
+
+[TX @32823] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @33247] 10 02 60 FF 10 03 84 
+
+[TX @33782] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @34271] 10 02 60 FF 10 03 84 
+[TX @34742] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @35297] 10 02 60 FF 10 03 84 
+[TX @35701] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @36320] 10 02 60 FF 10 03 84 
+[TX @36661] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @37347] 10 02 60 FF 10 03 84 
+[TX @37620] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @38369] 10 02 60 FF 10 03 84 
+[TX @38579] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @39391] 10 02 60 FF 10 03 84 
+[TX @39537] 10 02 60 FF 10 03 84 
+
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=89 событий=0
+
+[CMD] setIllumination()
+[TX @40416] 10 02 60 FF 10 03 84 
+[TX @40495] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @41437] 10 02 60 FF 10 03 84 
+[TX @41454] 10 02 60 FF 10 03 84 
+
+[TX @42413] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @42448] 10 02 60 FF 10 03 84 
+
+[TX @43371] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @43475] 10 02 60 FF 10 03 84 
+
+[TX @44329] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @44503] 10 02 60 FF 10 03 84 
+
+[TX @45289] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @45521] 10 02 60 FF 10 03 84 
+
+[TX @46248] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @46548] 10 02 60 FF 10 03 84 
+
+[TX @47208] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @47570] 10 02 60 FF 10 03 84 
+
+[TX @48167] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @48595] 10 02 60 FF 10 03 84 
+
+[TX @49127] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @49623] 10 02 60 FF 10 03 84 
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=109 событий=0
+[TX @50086] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @50647] 10 02 60 FF 10 03 84 
+[TX @51046] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @51672] 10 02 60 FF 10 03 84 
+[TX @52005] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @52698] 10 02 60 FF 10 03 84 
+[TX @52965] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @53719] 10 02 60 FF 10 03 84 
+[TX @53924] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @54735] 10 02 60 FF 10 03 84 
+[TX @54884] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @55754] 10 02 60 FF 10 03 84 
+[TX @55843] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @56777] 10 02 60 FF 10 03 84 
+[TX @56803] 10 02 60 FF 10 03 84 
+
+[TX @57762] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @57799] 10 02 60 FF 10 03 84 
+
+[TX @58722] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @58827] 10 02 60 FF 10 03 84 
+
+[TX @59681] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @59849] 10 02 60 FF 10 03 84 
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=130 событий=0
+
+[TX @60641] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @60863] 10 02 60 FF 10 03 84 
+
+[TX @61600] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @61885] 10 02 60 FF 10 03 84 
+
+[TX @62560] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @62911] 10 02 60 FF 10 03 84 
+
+[TX @63519] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @63930] 10 02 60 FF 10 03 84 
+
+[TX @64478] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @64939] 10 02 60 FF 10 03 84 
+[TX @65436] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @65959] 10 02 60 FF 10 03 84 
+[TX @66394] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @66985] 10 02 60 FF 10 03 84 
+[TX @67353] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @68001] 10 02 60 FF 10 03 84 
+[TX @68312] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @69026] 10 02 60 FF 10 03 84 
+[TX @69271] 10 02 60 FF 10 03 84 
+
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=149 событий=0
+
+[CMD] setIllumination()
+[TX @70047] 10 02 60 FF 10 03 84 
+[TX @70230] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @71074] 10 02 60 FF 10 03 84 
+[TX @71189] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @72099] 10 02 60 FF 10 03 84 
+[TX @72148] 10 02 60 FF 10 03 84 
+
+[TX @73108] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @73120] 10 02 60 FF 10 03 84 
+
+[TX @74067] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @74147] 10 02 60 FF 10 03 84 
+
+[TX @75027] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @75168] 10 02 60 FF 10 03 84 
+
+[TX @75985] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @76192] 10 02 60 FF 10 03 84 
+
+[TX @76945] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @77213] 10 02 60 FF 10 03 84 
+
+[TX @77904] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @78240] 10 02 60 FF 10 03 84 
+
+[TX @78864] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @79267] 10 02 60 FF 10 03 84 
+
+[TX @79823] 10 02 60 FF 10 03 84 
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=170 событий=0
+
+[CMD] setIllumination()
+[TX @80290] 10 02 60 FF 10 03 84 
+[TX @80783] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @81314] 10 02 60 FF 10 03 84 
+[TX @81742] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @82341] 10 02 60 FF 10 03 84 
+[TX @82702] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @83366] 10 02 60 FF 10 03 84 
+[TX @83661] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @84389] 10 02 60 FF 10 03 84 
+[TX @84621] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @85414] 10 02 60 FF 10 03 84 
+[TX @85580] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @86441] 10 02 60 FF 10 03 84 
+[TX @86540] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @87465] 10 02 60 FF 10 03 84 
+[TX @87499] 10 02 60 FF 10 03 84 
+
+[TX @88458] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @88489] 10 02 60 FF 10 03 84 
+
+[TX @89417] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @89516] 10 02 60 FF 10 03 84 
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=190 событий=0
+
+[TX @90376] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @90530] 10 02 60 FF 10 03 84 
+
+[TX @91334] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @91543] 10 02 60 FF 10 03 84 
+
+[TX @92293] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @92556] 10 02 60 FF 10 03 84 
+
+[TX @93252] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @93566] 10 02 60 FF 10 03 84 
+
+[TX @94211] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @94579] 10 02 60 FF 10 03 84 
+
+[TX @95170] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @95606] 10 02 60 FF 10 03 84 
+
+[TX @96129] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @96628] 10 02 60 FF 10 03 84 
+[TX @97088] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @97655] 10 02 60 FF 10 03 84 
+[TX @98048] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @98675] 10 02 60 FF 10 03 84 
+[TX @99007] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @99688] 10 02 60 FF 10 03 84 
+[TX @99965] 10 02 60 FF 10 03 84 
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=211 событий=0
+
+[CMD] setIllumination()
+[TX @100704] 10 02 60 FF 10 03 84 
+[TX @100925] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @101728] 10 02 60 FF 10 03 84 
+[TX @101884] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @102748] 10 02 60 FF 10 03 84 
+[TX @102844] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @103769] 10 02 60 FF 10 03 84 
+[TX @103803] 10 02 60 FF 10 03 84 
+
+[TX @104763] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @104792] 10 02 60 FF 10 03 84 
+
+[TX @105722] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @105816] 10 02 60 FF 10 03 84 
+
+[TX @106682] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @106828] 10 02 60 FF 10 03 84 
+
+[TX @107641] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @107846] 10 02 60 FF 10 03 84 
+
+[TX @108601] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @108867] 10 02 60 FF 10 03 84 
+
+[TX @109560] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @109888] 10 02 60 FF 10 03 84 
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=231 событий=0
+
+[TX @110520] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @110913] 10 02 60 FF 10 03 84 
+
+[TX @111479] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @111926] 10 02 60 FF 10 03 84 
+
+[TX @112439] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @112945] 10 02 60 FF 10 03 84 
+[TX @113398] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @113968] 10 02 60 FF 10 03 84 
+[TX @114358] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @114993] 10 02 60 FF 10 03 84 
+[TX @115317] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @116016] 10 02 60 FF 10 03 84 
+[TX @116277] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @117038] 10 02 60 FF 10 03 84 
+[TX @117236] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @118060] 10 02 60 FF 10 03 84 
+[TX @118195] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @119086] 10 02 60 FF 10 03 84 
+[TX @119154] 10 02 60 FF 10 03 84 
+
+[STAT] baud=9600 mode=8E1
+[STAT] RX байт=16 валидных кадров=0 TX кадров=250 событий=0
+
+[TX @120112] 10 02 60 FF 10 03 84 
+[CMD] setIllumination()
+[TX @120121] 10 02 60 FF 10 03 84 
+
+[TX @121071] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @121136] 10 02 60 FF 10 03 84 
+
+[TX @122030] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @122158] 10 02 60 FF 10 03 84 
+
+[TX @122989] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @123184] 10 02 60 FF 10 03 84 
+
+[TX @123948] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @124201] 10 02 60 FF 10 03 84 
+
+[TX @124907] 10 02 60 FF 10 03 84 
+
+[CMD] setIllumination()
+[TX @125221] 10 02 60 FF 10 03 84 
+
+[TX @125867] 10 02 60 FF 10 03 84 

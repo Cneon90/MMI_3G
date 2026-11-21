@@ -1,0 +1,172 @@
+4020: bset       6, $27
+4022: add        , x
+4023: inc        198, x
+4025: brclr      7, $6b, $3fa8
+4028: lda        128, x
+402A: psha       
+402B: rolx       
+402C: sta        $46
+402E: rol        234, x
+4030: bhcc       $3fb3
+4032: com        128, x
+4034: bne        $4028
+4036: rol        , x
+4037: beq        $4037
+4039: deca       
+403A: swi        
+403B: adc        $f91b
+403E: rts        
+8070: brset      1, $4a, $7fff
+8073: com        $f8
+8075: cmp        $3226
+8078: ldhx       $1e
+807A: bls        $80ca
+807C: bclr       0, $50
+807E: rol        128, x
+8080: bra        $8084
+8082: nsa        
+8083: rti        
+805E: bcs        $8050
+8060: bset       5, $81
+8062: brset      5, $0a, $809c
+8065: bset       7, $23
+8067: tsta       
+8068: brset      4, $64, $8088
+806B: bls        $80ba
+806D: brset      4, $cc, $8070
+7FE5: clr        $3f
+7FE7: clr        $3f
+7FE9: clr        $3f
+7FEB: clr        $3f
+7FED: clr        $3f
+7FEF: clr        $3f
+7FF1: clr        $3f
+7FF3: clr        $3f
+7FF5: clr        $3f
+7FF7: clr        $3f
+7FF9: clr        $3f
+7FFB: clr        $3f
+7FFD: clr        $3f
+7FFF: clr        $37
+8001: rol        , x
+8002: bhcc       $8051
+8004: lda        $047b
+8007: bhcc       $7f8b
+8009: lda        $077b
+800C: bhcc       $7f92
+800E: lda        $0f7b
+8011: bhcc       $7f99
+8013: lda        $057b
+8016: bhcc       $7fa0
+8018: lda        $087b
+801B: bhcc       $7fa7
+801D: lda        $027b
+8020: bhcc       $7fae
+8022: lda        $187b
+8025: bhcc       $7fb5
+8027: lda        $387b
+802A: bhcc       $7fbc
+802C: lda        $0a7b
+802F: bhcc       $7fc3
+8031: div        
+8032: dbnz       , x; $805c
+8034: txs        
+8035: lda        $0d7b
+8038: bhcc       $7fd0
+803A: div        
+803B: dbnz       , x; $8065
+803D: clc        
+803E: lda        $017b
+8041: bhcc       $7fdd
+8043: lda        $107b
+8046: bhcc       $7fe4
+8048: lda        $0c7b
+804B: bhcc       $7feb
+804D: sta        $6b80
+8050: psha       
+8051: rolx       
+8052: sta        $46
+8054: rol        234, x
+8056: bhcc       $7fdb
+8058: nsa        
+8059: rti        
+FFF4: clr        $3f
+FFF6: clr        $3f
+FFF8: clr        $3f
+FFFA: clr        $3f
+FFFC: clr        $3f
+FFFE: clr        $3f
+FFE8: clr        $3f
+FFEA: clr        $3f
+FFEC: clr        $3f
+FFEE: clr        $3f
+FFF0: clr        $3f
+FFF2: clr        $3f
+FFDC: clr        $3f
+FFDE: clr        $3f
+FFE0: clr        $3f
+FFE2: clr        $3f
+FFE4: clr        $3f
+FFE6: clr        $3f
+FFD0: clr        $3f
+FFD2: clr        $3f
+FFD4: clr        $3f
+FFD6: clr        $3f
+FFD8: clr        $3f
+FFDA: clr        $3f
+FFC4: clr        $3f
+FFC6: clr        $3f
+FFC8: clr        $3f
+FFCA: clr        $3f
+FFCC: clr        $3f
+FFCE: clr        $3f
+FFB8: clr        $3f
+FFBA: clr        $3f
+FFBC: clr        $3f
+FFBE: clr        $3f
+FFC0: clr        $3f
+FFC2: clr        $3f
+FFAC: clr        $3f
+FFAE: clr        $3f
+FFB0: clr        $3f
+FFB2: clr        $3f
+FFB4: clr        $3f
+FFB6: clr        $3f
+FFA0: clr        $3f
+FFA2: clr        $3f
+FFA4: clr        $3f
+FFA6: clr        $3f
+FFA8: clr        $3f
+FFAA: clr        $3f
+FF94: clr        $3f
+FF96: clr        $3f
+FF98: clr        $3f
+FF9A: clr        $3f
+FF9C: clr        $3f
+FF9E: clr        $3f
+
+--- бербкемхъ ---
+4030 -> 7FE5
+4034 -> 805E
+4037 -> 8070
+8002 -> 10055
+8007 -> FF94
+800C -> FFA0
+8011 -> FFAC
+8016 -> FFB8
+801B -> FFC4
+8020 -> FFD0
+8025 -> FFDC
+802A -> FFE8
+802F -> FFF4
+8038 -> 1000A
+8041 -> 10020
+8046 -> 1002C
+804B -> 10038
+8056 -> 10033
+805E -> 100B0
+806B -> 10127
+807A -> 10146
+8080 -> 10106
+
+--- бшгнбш ---
