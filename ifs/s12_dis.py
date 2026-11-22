@@ -4,40 +4,66 @@
 import sys, json, re
 
 # ---------- постбайт indexed-режимов CPU12 (S12XCPUV2 Table 3-2) ----------
-def decode_xb(b):
-    # returns (text, extra_bytes)
+def decode_xb(b, mem=None, pos=0):
+    """Decode CPU12 indexed postbyte (S12XCPUV2 Table 3-2 / A-3).
+    Returns (text, extra_bytes).  mem/pos needed for 9/16-bit offsets."""
     R = ['X','Y','SP','PC']
-    if b < 0x20:                                   # rr0nnnnn: 5-bit signed offset
-        rr = (b >> 5) & 3
+    def rd8():
+        return mem[pos] if mem is not None and pos < len(mem) else 0
+    def rd16():
+        if mem is None: return 0
+        return ((mem[pos] if pos < len(mem) else 0) << 8) | (mem[pos+1] if pos+1 < len(mem) else 0)
+    if b < 0x20:                                   # rr0nnnnn, rr=00 -> X, 5-bit
         n = b & 0x1F
         if n & 0x10: n -= 32
-        return (f'{n},{R[rr]}', 0)
-    if b < 0x40:                                   # rr1pnnnn: inc/dec, p=0 pre / 1 post
-        rr = (b >> 6) & 3
+        return (f'{n},X', 0)
+    if b < 0x40:                                   # rr1pnnnn, rr=00 -> X, inc/dec
         p = (b >> 4) & 1
         nn = b & 0x0F
-        n = nn + 1 if nn < 8 else nn - 16
-        op = ('-' if p == 0 else '+') if nn else ''
-        # синтаксис: n,-r / n,+r (pre)  или  n,r- / n,r+ (post)
-        if p == 0:  return (f'{n},-{R[rr]}', 0)
-        else:       return (f'{n},{R[rr]}{"-" if n < 0 else "+"}', 0)
-    if b >= 0xE0:
-        rr = (b >> 3) & 3
-        reg = R[rr]
-        grp = (b >> 2) & 1
-        if grp == 0:                               # 111rr0zs
-            z = (b >> 1) & 1
-            s = b & 1
-            if z == 0 and s == 0: return (f'+off9,{reg}', 1)   # E0/E4/E8/EC... wait: rr в битах 4:3
-            if z == 0 and s == 1: return (f'-off9,{reg}', 1)
-            if z == 1 and s == 0: return (f'off16,{reg}', 2)
-            return (f'[off16,{reg}]', 2)
-        else:                                      # 111rr1aa
-            aa = b & 3
-            if aa == 3: return (f'[D,{reg}]', 0)
-            acc = ['A','B','D'][aa]
-            return (f'{acc},{reg}', 0)
-    return (f'?xb:{b:02X}', 0)
+        n = nn if nn < 8 else nn - 16
+        if nn == 0: n = 1
+        return (f'{n},X+' if p else f'{n},-X', 0)
+    if b < 0x60:                                   # rr0nnnnn, rr=01 -> Y
+        n = b & 0x1F
+        if n & 0x10: n -= 32
+        return (f'{n},Y', 0)
+    if b < 0x80:                                   # rr1pnnnn, rr=01 -> Y
+        p = (b >> 4) & 1
+        nn = b & 0x0F
+        n = nn if nn < 8 else nn - 16
+        if nn == 0: n = 1
+        return (f'{n},Y+' if p else f'{n},-Y', 0)
+    if b < 0xA0:                                   # rr0nnnnn, rr=10 -> SP
+        n = b & 0x1F
+        if n & 0x10: n -= 32
+        return (f'{n},SP', 0)
+    if b < 0xC0:                                   # rr1pnnnn, rr=10 -> SP
+        p = (b >> 4) & 1
+        nn = b & 0x0F
+        n = nn if nn < 8 else nn - 16
+        if nn == 0: n = 1
+        return (f'{n},SP+' if p else f'{n},-SP', 0)
+    if b < 0xE0:                                   # rr0nnnnn, rr=11 -> PC
+        n = b & 0x1F
+        if n & 0x10: n -= 32
+        return (f'{n},PC', 0)
+    # 0xE0-0xFF: 111rrXzs
+    rr = (b >> 3) & 3
+    reg = R[rr]
+    if (b >> 2) & 1 == 0:                          # constant offset
+        z = (b >> 1) & 1
+        s = b & 1
+        if z == 0:                                 # 9-bit, sign in s
+            v = rd8() - (256 if s else 0)
+            return (f'{v},{reg}', 1)
+        if s == 0:                                 # 16-bit
+            return (f'${rd16():04X},{reg}', 2)
+        return (f'[${rd16():04X},{reg}]', 2)       # 16-bit indirect
+    # accumulator offset 111rr1aa
+    aa = b & 3
+    if aa == 3: return (f'[D,{reg}]', 0)
+    acc = ['A','B','D'][aa]
+    return (f'{acc},{reg}', 0)
 
 # ---------- загрузка таблицы ----------
 tbl = json.load(open(__file__.replace('s12_dis.py','az60a/s12_opcode_table.json'), encoding='utf-8'))
@@ -72,15 +98,17 @@ def render_operand(mode, codes, mem, pc):
             continue  # это уже часть кода (учтена в match)
         if c in ('ii',):   out.append(f'#$%02X' % mem[pc+extra]); extra += 1
         elif c == 'dd':    out.append('$%02X' % mem[pc+extra]); extra += 1
-        elif c in ('jj','kk','hh','ll'):
+        elif c in ('jj','hh'):
             v = (mem[pc+extra] << 8) | mem[pc+extra+1]
             if c == 'jj':
                 out.append('#$%04X' % v)
             else:
                 out.append('$%04X' % v)
-            extra += 2; break
+            extra += 2
+        elif c in ('kk','ll'):
+            continue
         elif c == 'xb':
-            b = mem[pc+extra]; txt, sz = decode_xb(b)
+            b = mem[pc+extra]; txt, sz = decode_xb(b, mem, pc+extra+1)
             out.append(txt); extra += 1 + sz
             break
         elif c == 'rr':
@@ -101,9 +129,38 @@ def render_operand(mode, codes, mem, pc):
 
 def disasm_one(mem, pc):
     b = mem[pc]
-    cands = None
+    # ---- TFR/EXG/SEX: B7 + postbyte (2 bytes) ----
+    if b == 0xB7 and pc + 1 < len(mem):
+        eb = mem[pc+1]
+        nm = ['A','B','CCR','?','D','X','Y','SP']
+        s = (eb >> 4) & 7; d = eb & 7
+        # SEX is encoded as 0100sddd in some forms; still display generically
+        return (f'TFR/EXG/SEX {nm[s]},{nm[d]}', 2, ('B7', None))
+    # ---- LEAS/LEAX/LEAY: opcode + indexed postbyte ----
+    if b == 0x1B and pc + 1 < len(mem):
+        txt, sz = decode_xb(mem[pc+1], mem, pc+2)
+        return (f'LEAS {txt}', 2 + sz, ('LEAS', None))
+    # ---- indexed bit ops (BSET/BCLR/BRSET/BRCLR) ----
+    if b in (0x0C, 0x0D, 0x0E, 0x0F) and pc + 1 < len(mem):
+        txt, sz = decode_xb(mem[pc+1], mem, pc+2)
+        msk = mem[pc+2+sz] if pc+2+sz < len(mem) else 0
+        if b in (0x0C, 0x0D):
+            return (f'{"BSET" if b==0x0C else "BCLR"} {txt}, #${msk:02X}', 3+sz, (f'{b:02X}', None))
+        rel = mem[pc+3+sz] if pc+3+sz < len(mem) else 0
+        if rel & 0x80: rel -= 256
+        tgt = (pc + 4 + sz + rel) & 0xFFFF
+        return (f'{"BRSET" if b==0x0E else "BRCLR"} {txt}, #${msk:02X}, ${tgt:04X}', 4+sz, (f'{b:02X}', None))
+    # ---- extended bit ops (BSET/BCLR/BRSET/BRCLR) ----
+    if b in (0x1C, 0x1D) and pc + 3 < len(mem):
+        addr = (mem[pc+1] << 8) | mem[pc+2]; msk = mem[pc+3]
+        return (f'{"BSET" if b==0x1C else "BCLR"} ${addr:04X}, #${msk:02X}', 4, (f'{b:02X}', None))
+    if b in (0x1E, 0x1F) and pc + 4 < len(mem):
+        addr = (mem[pc+1] << 8) | mem[pc+2]; msk = mem[pc+3]; rel = mem[pc+4]
+        if rel & 0x80: rel -= 256
+        tgt = (pc + 5 + rel) & 0xFFFF
+        return (f'{"BRSET" if b==0x1E else "BRCLR"} ${addr:04X}, #${msk:02X}, ${tgt:04X}', 5, (f'{b:02X}', None))
     cands = None; start = 1
-    if b == 0x18 or b in (0x19, 0x1A, 0x11, 0x4A, 0x5A):
+    if b in (0x18, 0x19, 0x1A, 0x1B, 0x11, 0x4A, 0x5A):
         b2 = mem[pc+1] if pc+1 < len(mem) else 0
         cands = prefixed.get((f'{b:02X}', f'{b2:02X}'))
         if cands: start = 2
