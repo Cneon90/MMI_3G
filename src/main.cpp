@@ -73,6 +73,20 @@ static const uint8_t kPollJ794[6] = {0xB1, 0x00, 0x00, 0x00, 0x00, 0x00};
 static bool gJ794 = false;  // ВЫКЛЮЧЕН ПО УМОЛЧАНИЮ: периодический poll вреден!
 static uint32_t gJ794NextMs = 0;
 
+// 3-шаговый handshake из прошивки панели ($5D56): idx3==0x01, idx4==BE/AB/32.
+// p0 не проверяется обработчиком; пробуем p0=0x00 и p0=0x01.
+static const uint8_t kHsBe00[3] = {0x00, 0x01, 0xBE}; // 10 02 00 01 BE 10 03 E4
+static const uint8_t kHsAb00[3] = {0x00, 0x01, 0xAB}; // 10 02 00 01 AB 10 03 D1
+static const uint8_t kHs3200[3] = {0x00, 0x01, 0x32}; // 10 02 00 01 32 10 03 58
+static const uint8_t kHsBe01[3] = {0x01, 0x01, 0xBE}; // 10 02 01 01 BE 10 03 E5
+static const uint8_t kHsAb01[3] = {0x01, 0x01, 0xAB}; // 10 02 01 01 AB 10 03 D2
+static const uint8_t kHs3201[3] = {0x01, 0x01, 0x32}; // 10 02 01 01 32 10 03 59
+static uint8_t gHsP0 = 0x00; // выбирается командой hs 0|1
+
+// Другой BE-обработчик ($E28A): idx3==0xBE, отвечает identity (B8PS12X, $0470-$0479), CALL $8327,$0022
+static const uint8_t kHsBeIdx3_00[2] = {0x00, 0xBE}; // 10 02 00 BE 10 03 E3
+static const uint8_t kHsBeIdx3_01[2] = {0x01, 0xBE}; // 10 02 01 BE 10 03 E4
+
 // =========================
 // Конфигурация панели
 // =========================
@@ -1884,6 +1898,8 @@ static void printHelp() {
   Serial.println(F("[HELP]   loopback      — тест UART3: перемычка D14<->D15, эхо 8 байт"));
   Serial.println(F("[HELP]   keys          — отправить enableKeys() вручную"));
   Serial.println(F("[HELP]   poll          — отправить истинный poll головы (B1 00 00 00 00 00)"));
+  Serial.println(F("[HELP]   hs [0|1]      — 3-шаговый handshake BE/AB/32 (p0=0|1, default 0)"));
+  Serial.println(F("[HELP]   hsbe [0|1]    — DSI BE запрос idx3==BE ($E28A), ждём identity ответ"));
   Serial.println(F("[HELP]   cmd <hex..>   — произвольный кадр, напр. cmd 70 11 (shutdown)"));
   Serial.println(F("[HELP]   sweep         — перебор вероятных команд панели (следи за подсветкой!)"));
   Serial.println(F("[HELP]   sweep70       — перебор 70 00..70 1F (искать включение событий кнопок)"));
@@ -2056,6 +2072,35 @@ static void handleCommand(char *line) {
   if (strcmp(cmd, "poll") == 0) {
     Serial.println(F("[CMD] poll головы: 10 02 B1 00 00 00 00 00 10 03 D6"));
     sendStxFrame(kPollJ794, sizeof(kPollJ794));
+    return;
+  }
+  if (strcmp(cmd, "hs") == 0) {
+    char *arg = strtok(nullptr, " ");
+    if (arg) {
+      if (strcmp(arg, "1") == 0) gHsP0 = 0x01;
+      else if (strcmp(arg, "0") == 0) gHsP0 = 0x00;
+    }
+    const uint8_t *be = (gHsP0 == 0x01) ? kHsBe01 : kHsBe00;
+    const uint8_t *ab = (gHsP0 == 0x01) ? kHsAb01 : kHsAb00;
+    const uint8_t *s32 = (gHsP0 == 0x01) ? kHs3201 : kHs3200;
+    Serial.print(F("[CMD] handshake BE/AB/32, p0=0x"));
+    Serial.println(gHsP0, HEX);
+    sendStxFrame(be, 3);
+    delay(50);
+    sendStxFrame(ab, 3);
+    delay(50);
+    sendStxFrame(s32, 3);
+    Serial.println(F("[CMD] handshake sent (BE,AB,32)"));
+    return;
+  }
+  if (strcmp(cmd, "hsbe") == 0) {
+    char *arg = strtok(nullptr, " ");
+    uint8_t p0 = gHsP0;
+    if (arg) p0 = (strcmp(arg, "1") == 0) ? 0x01 : 0x00;
+    const uint8_t *be = (p0 == 0x01) ? kHsBeIdx3_01 : kHsBeIdx3_00;
+    Serial.print(F("[CMD] hsbe idx3==BE, p0=0x"));
+    Serial.println(p0, HEX);
+    sendStxFrame(be, 2);
     return;
   }
   if (strcmp(cmd, "illum") == 0 || strcmp(cmd, "high") == 0) {
@@ -2337,18 +2382,45 @@ static void handleCommand(char *line) {
 
 static char cmdBuf[48];
 static size_t cmdLen = 0;
+static bool cmdSkipLf = false;
+static unsigned long cmdLastByteMs = 0;
+static const unsigned long CMD_IDLE_TIMEOUT_MS = 250;
 
 static void pollUsbCommands() {
   while (Serial.available()) {
     char c = (char)Serial.read();
-    if (c == '\r') continue;
-    if (c == '\n') {
-      cmdBuf[cmdLen] = '\0';
-      handleCommand(cmdBuf);
-      cmdLen = 0;
-    } else if (cmdLen < sizeof(cmdBuf) - 1) {
-      cmdBuf[cmdLen++] = c;
+    if (c == '\r' || c == '\n') {
+      if (c == '\n' && cmdSkipLf) {
+        cmdSkipLf = false;
+        continue;
+      }
+      cmdSkipLf = (c == '\r');
+      if (cmdLen > 0) {
+        cmdBuf[cmdLen] = '\0';
+        handleCommand(cmdBuf);
+        cmdLen = 0;
+      }
+      continue;
     }
+    cmdSkipLf = false;
+    if (cmdLen < sizeof(cmdBuf) - 1) {
+      cmdBuf[cmdLen++] = c;
+      cmdLastByteMs = millis();
+    } else {
+      // Переполнение: сбрасываем мусор, чтобы парсер не залипал.
+      cmdLen = 0;
+      cmdBuf[cmdLen++] = c;
+      cmdLastByteMs = millis();
+    }
+  }
+
+  // Поддержка мониторов без перевода строки ("No line ending"):
+  // если символы пришли, но терминатор не пришёл — выполняем команду после паузы.
+  if (cmdLen > 0 && (unsigned long)(millis() - cmdLastByteMs) > CMD_IDLE_TIMEOUT_MS) {
+    cmdBuf[cmdLen] = '\0';
+    handleCommand(cmdBuf);
+    cmdLen = 0;
+    cmdSkipLf = false;
   }
 }
 
