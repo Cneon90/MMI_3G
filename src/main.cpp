@@ -1094,6 +1094,7 @@ static void cmdTiming() {
 // =========================
 
 static bool gProbing = false;
+static bool gLedSeq = false;
 static void pollUsbCommands();  // forward declaration (определена ниже)
 
 static void cmdProbe() {
@@ -1918,6 +1919,7 @@ static void printHelp() {
   Serial.println(F("[HELP]   echo5e on|off — эхо пингов с адресом 5E (голова отвечает пингу кадром)"));
   Serial.println(F("[HELP]   pingj794 on|off — немедленный ответ кадром J794 на каждый пинг панели"));
   Serial.println(F("[HELP]   rxtest        — замер надёжности RX (10 команд → счёт 7E ACK)"));
+  Serial.println(F("[HELP]   ledseq        — чистый тест LED: sniff on, ping30 off, ждёт HAND/RX, шлёт 68 01 0F"));
   Serial.println(F("[HELP]   echo on|off   — эхо-ответ на пинги панели тем же кадром"));
   Serial.println(F("[HELP]   ackb <hex>    — байт ACK для кадров панели (06/7E, 0 = молчание)"));
   Serial.println(F("[HELP]   confirm on|off— кадр-подтверждение события кнопки"));
@@ -1937,11 +1939,87 @@ static void printHelp() {
   Serial.println(F("[HELP]   если сниффер видит мусор вместо кадров 10 02 ... 10 03."));
 }
 
+static void cmdLedSeq() {
+  Serial.println(F("[LEDSEQ] Чистый сценарий теста LED кнопки (RETURN 0x0F)."));
+  Serial.println(F("[LEDSEQ] 1) sniff on, ping30 off, j794 off, hand on, БЕЗ keys/70 12"));
+  Serial.println(F("[LEDSEQ] 2) Если панель уже была в плохом состоянии — сделайте физический power-cycle панели."));
+  Serial.println(F("[LEDSEQ] 3) Жду активность/HAND до 90с, затем шлю 68 01 0F (RETURN ON)."));
+  Serial.println(F("[LEDSEQ] Любая команда из монитора = стоп."));
+
+  gSniff = true;
+  gPing30 = false;
+  gJ794 = false;
+  gHandEnabled = true;
+  gActStep = 0;
+  gActNextMs = 0;
+  gLastBurstEndMs = 0;
+  sniffFlush();
+  mmi.resetParser();
+
+  gLedSeq = true;
+  const uint32_t startMs = millis();
+  const uint32_t rxBase = gRxBytes;
+  const uint32_t ackBase = gPanelAcks;
+  bool seenActivity = false;
+  uint32_t firstActivityMs = 0;
+
+  while (gLedSeq && (uint32_t)(millis() - startMs) < 90000UL) {
+    pollUsbCommands();
+    if (!gLedSeq) return;
+    mmi.update(onMmiEvent);
+    sniffFlushIfIdle();
+    activationTick();
+
+    const bool activity = (gRxBytes > rxBase) || (gPanelAcks > ackBase) || (gActStep != 0);
+    if (!seenActivity && activity) {
+      seenActivity = true;
+      firstActivityMs = millis();
+      Serial.println(F("[LEDSEQ] Активность панели обнаружена, жду HAND/стабилизацию..."));
+    }
+
+    const bool handReady = (gActStep != 0);
+    const bool activityTimeout = seenActivity && (uint32_t)(millis() - firstActivityMs) > 5000UL;
+    if (handReady || activityTimeout) {
+      if (!handReady) {
+        Serial.println(F("[LEDSEQ] HAND не случился, но панель активна — пробую отправить LED-команду."));
+        gActStep = 1;
+        gActNextMs = millis();
+      }
+      uint32_t settleMs = millis();
+      while (gLedSeq && (uint32_t)(millis() - settleMs) < 1200UL) {
+        pollUsbCommands();
+        if (!gLedSeq) return;
+        mmi.update(onMmiEvent);
+        sniffFlushIfIdle();
+        activationTick();
+      }
+      if (!gLedSeq) return;
+
+      const uint8_t payload[] = {0x68, 0x01, 0x0F};
+      Serial.println(F("[LEDSEQ] TX: 68 01 0F (RETURN ON)"));
+      sendStxFrame(payload, sizeof(payload));
+      Serial.println(F("[LEDSEQ] Готово. Если LED не горит: проверьте питание панели, ACK 7E, не слали ли keys/70 12."));
+      gLedSeq = false;
+      return;
+    }
+  }
+
+  if (gLedSeq) {
+    gLedSeq = false;
+    Serial.println(F("[LEDSEQ] Таймаут 90с: активность панели не обнаружена. Нужен физический power-cycle панели и проверка UART/инвертора."));
+  }
+}
+
 static void handleCommand(char *line) {
   if (gProbing) {
     gProbing = false;
     gAutoAck = false;
     Serial.println(F("[PROBE] остановлен командой"));
+    return;
+  }
+  if (gLedSeq) {
+    gLedSeq = false;
+    Serial.println(F("[LEDSEQ] остановлен командой"));
     return;
   }
   if (gSweeping) {
@@ -2163,6 +2241,10 @@ static void handleCommand(char *line) {
   }
   if (strcmp(cmd, "rxtest") == 0) {
     rxTestStart();
+    return;
+  }
+  if (strcmp(cmd, "ledseq") == 0) {
+    cmdLedSeq();
     return;
   }
   if (strcmp(cmd, "sweepbyte") == 0) {
