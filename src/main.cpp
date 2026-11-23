@@ -97,8 +97,6 @@ static constexpr uint8_t MMI_BUFFER_SIZE = 16;
 
 static constexpr uint8_t MMI_ILLUMINATION = 0xFF;     // яркость подсветки (0x00..0xFF)
 static constexpr uint8_t MMI_HIGHLIGHT_LEVEL = 0x99;  // яркость кнопок (0x00..0xFF)
-static uint8_t gIllumination = MMI_ILLUMINATION;       // текущая яркость подсветки (меняется командой illum)
-static uint8_t gHighlightLevel = MMI_HIGHLIGHT_LEVEL;   // текущая яркость кнопок (меняется командой high)
 
 static constexpr bool MIRROR_TO_MMI_LIGHTS = true;    // зажигать подсветку кнопки на MMI при нажатии
 
@@ -241,7 +239,7 @@ static void activationTick() {
   if (gActStep == 0 || (int32_t)(millis() - gActNextMs) < 0) return;
   switch (gActStep) {
     case 1:
-      mmi.setIllumination(gIllumination);
+      mmi.setIllumination(MMI_ILLUMINATION);
       gActStep = 2;
       gActNextMs = millis() + 300;
       break;
@@ -249,7 +247,7 @@ static void activationTick() {
       if (gHighCmd) {
         // 64 99 01 — панель НЕ ACK-ает и после неё виснет (см. логи 01:24/02:25/01:55)!
         // По умолчанию ВЫКЛЮЧЕНА; включить: highcmd on (для экспериментов)
-        mmi.setHighlightLevel(gHighlightLevel);
+        mmi.setHighlightLevel(MMI_HIGHLIGHT_LEVEL);
       }
       gActStep = 1;
       // 650мс = период setIllumination из KeepPlayingSignal головы (rom.classes)!
@@ -741,7 +739,7 @@ void onMmiEvent(uint8_t code) {
   // (64 99 01) вешает панель наглухо — НЕ СЛАТЬ (см. ОПАСНАЯ КОМАНДА выше)!
   if (code == 0x35) {
     Serial.println(F("[MMI] activated: set illumination (highlight НЕ шлём — 64 99 01 вешает панель)"));
-    mmi.setIllumination(gIllumination);
+    mmi.setIllumination(MMI_ILLUMINATION);
   }
 }
 
@@ -2193,18 +2191,10 @@ static void handleCommand(char *line) {
     }
     uint8_t v = (uint8_t)strtoul(arg, nullptr, 16);
     if (strcmp(cmd, "illum") == 0) {
-      gIllumination = v;
-      Serial.print(F("[CMD] setIllumination(0x"));
-      if (v < 0x10) Serial.print('0');
-      Serial.print(v, HEX);
-      Serial.println(F(") — сохранено, activationTick будет слать это значение"));
+      Serial.println(F("[CMD] setIllumination()"));
       mmi.setIllumination(v);
     } else {
-      gHighlightLevel = v;
-      Serial.print(F("[CMD] setHighlightLevel(0x"));
-      if (v < 0x10) Serial.print('0');
-      Serial.print(v, HEX);
-      Serial.println(F(") — сохранено"));
+      Serial.println(F("[CMD] setHighlightLevel()"));
       mmi.setHighlightLevel(v);
     }
     return;
