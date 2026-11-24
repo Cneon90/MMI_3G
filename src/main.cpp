@@ -1492,8 +1492,18 @@ static uint8_t gSweep68Idx = 0;
 static uint32_t gSweep68NextMs = 0;
 
 static void sweep68Start() {
-  Serial.println(F("[S68] setLight(ON) для каждой из 17 кнопок по 400мс."));
+  Serial.println(F("[S68] setLight(ON) для каждой из 17 кнопок."));
   Serial.println(F("[S68] СМОТРИ: если какая-то кнопка мигнёт — запомни её номер по списку!"));
+  // РАЗБОР ЛОГА 21.11 01:47 (когда LED РАБОТАЛИ): перед свипом слались
+  // 60 FF (общая подсветка) И 64 99 01 (яркость LED-кнопок). Без highlight
+  // 68 01 XX зажигает LED с нулевой яркостью — визуально «ничего не работает».
+  // Также там был keep-alive, а «детектор сна» глушил его на 64 99 01.
+  Serial.println(F("[S68] Преамбула: 60 FF + 64 99 01 + keep-alive ON (как в рабочем прогоне)"));
+  gPing30 = true;
+  mmi.setIllumination(MMI_ILLUMINATION);
+  delay(60);
+  mmi.setHighlightLevel(MMI_HIGHLIGHT_LEVEL);
+  delay(60);
   gSweep68 = true;
   gSweep68Idx = 0;
   gSweep68NextMs = millis() + 300;

@@ -3,3 +3,36 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+
+# === Тяжёлые артефакты реверса прошивки MMI (ГБ!) — НЕ в git ===
+# Распакованные прошивки/образы/бинарники. Хранить локально, в репо не заливать.
+ifs/k0942_pkg.bin
+ifs/ifs_uncompressed.bin
+ifs/k0942_ext/
+ifs/ifs_out/
+ifs/jxe/
+ifs/jars/
+ifs/classes/
+ifs/__pycache__/
+ifs/az60a/
+ifs/full_list.txt
+ifs/follow_app.txt
+ifs/rx_follow.txt
+ifs/embedded.jar
+ifs/f2mc16d.o
+ifs/f2mc16dasm.exe
+
+# Сборки и бинарники
+*.obj
+*.o
+*.exe
+*.dll
+
+# PDF-даташиты и мануалы (крупные, качаются отдельно)
+*.pdf
+
+# Логи прогонов
+*.log
+hs_test*.txt
+live_log*.txt
+*_dump.txt
